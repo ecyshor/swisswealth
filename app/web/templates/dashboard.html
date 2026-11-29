@@ -33,6 +33,10 @@
 {% endif %}
 
 <section class="grid3">
+  <div class="card"><h2>By type</h2>{{ chart('c-class', 'doughnut', by_class) }}
+    <table class="mini">{% for c in classes %}<tr><td><span class="dot" style="background:{{ c.color }}"></span>{{ c.label }}</td>
+      <td class="num">{{ c.value|chf }}</td><td class="num muted">{{ c.pct|pct if c.pct is not none else '–' }}</td></tr>{% endfor %}</table>
+    <p class="muted"><small>Share of assets; IBKR cash is counted as cash.</small></p></div>
   <div class="card"><h2>By pillar</h2>{{ chart('c-pillar', 'doughnut', pillar) }}
     {% if totals.liabilities %}<p class="muted">Liabilities: <span class="neg">{{ totals.liabilities|chf }}</span></p>{% endif %}</div>
   <div class="card"><h2>By provider</h2>{{ chart('c-provider', 'doughnut', provider) }}</div>

@@ -10,6 +10,7 @@
   <label>Name <input name="name" required value="{{ a.name if a }}"></label>
   <label>Provider <select name="provider">{% for p in PROVIDERS %}<option {{ 'selected' if a and a.provider == p }}>{{ p }}</option>{% endfor %}</select></label>
   <label>Pillar <select name="pillar">{% for k, v in PILLARS.items() %}<option value="{{ k }}" {{ 'selected' if a and a.pillar == k }}>{{ v }}</option>{% endfor %}</select></label>
+  <label>Type <select name="asset_class">{% for k, v in ASSET_CLASS_CHOICES.items() %}<option value="{{ k }}" {{ 'selected' if (a.asset_class if a else '') == k }}>{{ v }}</option>{% endfor %}</select></label>
   <label>Currency <input name="currency" size="4" maxlength="3" value="{{ a.currency if a else 'CHF' }}"></label>
   <label>Reference (IBAN / portfolio / policy) <input name="external_ref" value="{{ a.external_ref or '' if a }}"></label>
   <label class="chk"><input type="checkbox" name="liquid" {{ 'checked' if not a or a.liquid }}> Liquid</label>
@@ -23,7 +24,7 @@
 
 {% for a in accs %}
 <section class="card {{ 'inactive' if not a.active }}">
-  <h2><a href="/accounts/{{ a.id }}">{{ a.name }}</a> <small class="muted">{{ a.provider }} · {{ PILLARS.get(a.pillar, a.pillar) }} · {{ a.currency }}{% if a.external_ref %} · {{ a.external_ref }}{% endif %}</small></h2>
+  <h2><a href="/accounts/{{ a.id }}">{{ a.name }}</a> <small class="muted">{{ a.provider }} · {{ PILLARS.get(a.pillar, a.pillar) }}{% if a.asset_class %} · {{ CLASS_LABELS[a.asset_class] }}{% endif %} · {{ a.currency }}{% if a.external_ref %} · {{ a.external_ref }}{% endif %}</small></h2>
   <p>{% for o in a.owners %}<span class="chip"><span class="dot" style="background:{{ pmap[o.person_id].color }}"></span>{{ pmap[o.person_id].name }} {{ (o.share*100)|round(1) }}%</span>{% else %}<span class="muted">no owners</span>{% endfor %}</p>
   <details><summary>Edit</summary>{{ account_form(a) }}
     <form method="post" action="/accounts/{{ a.id }}/delete" onsubmit="return confirm('Delete this account and all its data?')"><button class="btn danger">Delete account</button></form></details>

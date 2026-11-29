@@ -41,6 +41,7 @@ class Account(Base):
     liquid: Mapped[bool] = mapped_column(Boolean, default=True)
     external_ref: Mapped[str | None] = mapped_column(String(100), nullable=True)
     active: Mapped[bool] = mapped_column(Boolean, default=True)
+    asset_class: Mapped[str] = mapped_column(String(16), default="", server_default="")  # ""=auto|cash|securities|pension
 
     owners: Mapped[list[AccountOwner]] = relationship(
         back_populates="account", cascade="all, delete-orphan", lazy="selectin"
@@ -85,6 +86,7 @@ class Snapshot(Base):
     value_chf: Mapped[Decimal] = mapped_column(MONEY)
     source: Mapped[str] = mapped_column(String(20), default="manual")  # ibkr_api|upload|manual
     kind: Mapped[str] = mapped_column(String(20), default="actual")  # actual|projection
+    cash_chf: Mapped[Decimal | None] = mapped_column(MONEY, nullable=True)  # cash part of the value (IBKR)
     import_id: Mapped[int | None] = mapped_column(ForeignKey("import.id"), nullable=True)
     created_at: Mapped[datetime] = mapped_column(DateTime, default=datetime.now)
 
@@ -130,6 +132,7 @@ class MonthlyValue(Base):
     account_id: Mapped[int] = mapped_column(ForeignKey("account.id", ondelete="CASCADE"), primary_key=True)
     month: Mapped[date] = mapped_column(Date, primary_key=True)  # first of month
     value_chf: Mapped[Decimal] = mapped_column(MONEY)
+    cash_chf: Mapped[Decimal | None] = mapped_column(MONEY, nullable=True)  # None = unknown
     estimated: Mapped[bool] = mapped_column(Boolean, default=False)
     source_note: Mapped[str] = mapped_column(String, default="")
 

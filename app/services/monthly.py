@@ -12,6 +12,7 @@ from sqlalchemy import delete, select
 from sqlalchemy.orm import Session
 
 from app.models import Account, MonthlyValue, Snapshot, Transaction, to_chf
+from app.services.assetclass import CLASSES, split
 
 ZERO = Decimal(0)
 Q = Decimal("0.0001")
@@ -53,6 +54,7 @@ class _Point:
     value: Decimal
     estimated: bool
     note: str
+    cash: Decimal | None = None  # cash part (IBKR); None = unknown
 
 
 def _tx_chf(session: Session, tx: Transaction) -> Decimal:
@@ -132,13 +134,15 @@ def _compute(
         return points
 
     snap_dates = [(s.date, Decimal(s.value_chf)) for s in snaps]
+    cash_by_date = {s.date: (None if s.cash_chf is None else Decimal(s.cash_chf)) for s in snaps}
     for m in months:
         t_end = month_end(m)
         in_month = [s for s in snap_dates if m <= s[0] <= t_end]
         before = [s for s in snap_dates if s[0] <= t_end]
         if in_month:
             d, v = in_month[-1]
-            points.append(_Point(m, v, False, f"snapshot {d.isoformat()}"))
+            c = cash_by_date[d]
+            points.append(_Point(m, v, False, f"snapshot {d.isoformat()}", None if c is None else c.quantize(Q)))
             continue
         if not before:
             continue  # before first snapshot: nothing
@@ -148,20 +152,26 @@ def _compute(
             nxt = after[0]
             span = (nxt[0] - prev[0]).days
             frac = Decimal((t_end - prev[0]).days) / Decimal(span) if span else ZERO
+            pc, nc = cash_by_date[prev[0]], cash_by_date[nxt[0]]
             if flows:  # deposits land in their month, only the market part is interpolated
-                market = nxt[1] - prev[1] - flow_sum(prev[0], nxt[0])
-                val = prev[1] + flow_sum(prev[0], t_end) + market * frac
+                fl_total, fl_part = flow_sum(prev[0], nxt[0]), flow_sum(prev[0], t_end)
+                val = prev[1] + fl_part + (nxt[1] - prev[1] - fl_total) * frac
+                cash = None if pc is None or nc is None else pc + fl_part + (nc - pc - fl_total) * frac
                 note = f"interpolated between {prev[0].isoformat()} and {nxt[0].isoformat()} plus deposits"
             else:
                 val = prev[1] + (nxt[1] - prev[1]) * frac
+                cash = None if pc is None or nc is None else pc + (nc - pc) * frac
                 note = f"interpolated between {prev[0].isoformat()} and {nxt[0].isoformat()}"
         elif flows:
             val = prev[1] + flow_sum(prev[0], t_end)
+            pc = cash_by_date[prev[0]]
+            cash = None if pc is None else pc + flow_sum(prev[0], t_end)
             note = f"carried forward from {prev[0].isoformat()} + deposits"
         else:
             val = prev[1]
+            cash = cash_by_date[prev[0]]
             note = f"carried forward from {prev[0].isoformat()}"
-        points.append(_Point(m, val.quantize(Q), True, note))
+        points.append(_Point(m, val.quantize(Q), True, note, None if cash is None else cash.quantize(Q)))
     return points
 
 
@@ -182,7 +192,8 @@ def rebuild_monthly(session: Session, account_ids: Iterable[int] | None = None, 
         for p in _compute(session, acc, today):
             session.add(
                 MonthlyValue(
-                    account_id=acc.id, month=p.month, value_chf=p.value, estimated=p.estimated, source_note=p.note
+                    account_id=acc.id, month=p.month, value_chf=p.value, cash_chf=p.cash,
+                    estimated=p.estimated, source_note=p.note,
                 )
             )
     session.commit()
@@ -206,13 +217,26 @@ def owner_shares(session: Session, scope: int | None) -> dict[int, Decimal]:
 
 
 def series(session: Session, scope: int | None, start: date | None = None, end: date | None = None) -> list[dict]:
-    """Rows (oldest first): {month, values:{account_id:(value, estimated, note)}, total, delta, delta_pct}."""
+    """Rows (oldest first): {month, values:{account_id:(value, estimated, note)}, total, delta, delta_pct,
+    classes:{cash, securities, pension} (assets only), liabilities}."""
     mult = owner_shares(session, scope)
+    accs = {a.id: a for a in session.execute(select(Account).where(Account.active.is_(True))).scalars()}
     rows = session.execute(select(MonthlyValue).order_by(MonthlyValue.month)).scalars().all()
     by_month: dict[date, dict[int, tuple[Decimal, bool, str]]] = {}
+    by_class: dict[date, dict[str, Decimal]] = {}
+    liab: dict[date, Decimal] = {}
     for r in rows:
         if r.account_id not in mult:
             continue
+        value = (Decimal(r.value_chf) * mult[r.account_id]).quantize(Q)
+        cash = None if r.cash_chf is None else (Decimal(r.cash_chf) * mult[r.account_id]).quantize(Q)
+        parts = split(accs[r.account_id], value, cash)
+        if parts:
+            cls = by_class.setdefault(r.month, {c: ZERO for c in CLASSES})
+            for c, v in parts.items():
+                cls[c] += v
+        else:
+            liab[r.month] = liab.get(r.month, ZERO) + value
         by_month.setdefault(r.month, {})[r.account_id] = (
             (Decimal(r.value_chf) * mult[r.account_id]).quantize(Q),
             bool(r.estimated),
@@ -228,7 +252,8 @@ def series(session: Session, scope: int | None, start: date | None = None, end: 
         total = sum((v[0] for v in vals.values()), ZERO)
         delta = None if prev_total is None else total - prev_total
         pct = None if prev_total in (None, ZERO) or delta is None else (delta / prev_total * 100)
-        out.append({"month": m, "values": vals, "total": total, "delta": delta, "delta_pct": pct})
+        out.append({"month": m, "values": vals, "total": total, "delta": delta, "delta_pct": pct,
+                    "classes": by_class.get(m, {c: ZERO for c in CLASSES}), "liabilities": liab.get(m, ZERO)})
         prev_total = total
     if start:
         out = [r for r in out if r["month"] >= month_start(start)]

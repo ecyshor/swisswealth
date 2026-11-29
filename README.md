@@ -15,6 +15,10 @@ Interactive Brokers sync, made with a read-only Flex token you create yourself.
   CSV import or manual snapshots.
 - **Swiss pillars.** Each account is tagged as free assets, pillar 3a, pillar 2, vested benefits or
   liability. The dashboard splits net worth by pillar, by provider and into liquid vs. locked.
+- **Cash, securities, pension.** The dashboard has a "By type" card and the History page a stacked chart and a
+  "By type" table. Bank accounts are cash, VIAC / AXA / Swiss Life and pillar 3a / 2 / vested accounts are pension,
+  and IBKR accounts are securities minus their cash balance (read from the Flex statement's `cash` field; re-run
+  "Re-parse" in Settings to fill it for older imports). Override the type per account on the Accounts page.
 - **Month-over-month history.** The History page has one row per month: one column per account, the total,
   and the change in CHF and %. It includes yearly summary rows, a 1Y / 3Y / 5Y / all range picker and CSV
   export.
@@ -211,7 +215,7 @@ repository, to "update swisswealth".
 ## Home Assistant
 
 `GET /api/summary` returns the current totals as JSON: net worth, assets, liabilities, liquid and locked
-amounts, the 1M / YTD / 1Y changes, splits by pillar and provider, per-person net worth and every account.
+amounts, the 1M / YTD / 1Y changes, splits by type (`by_class`: cash, securities, pension), pillar and provider, per-person net worth and every account.
 Amounts are CHF rounded to two decimals. Add `?person_id=<id>` to scope everything to one person
 (shares applied). A change is `null` when there is not enough history yet.
 

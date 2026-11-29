@@ -46,6 +46,14 @@ def init_engine(url: str | None = None) -> Engine:
 def migrate(engine: Engine) -> None:
     """Idempotent in-place schema upgrades for databases created by older versions."""
     insp = inspect(engine)
+    for table, col, ddl in (
+        ("account", "asset_class", "VARCHAR(16) NOT NULL DEFAULT ''"),
+        ("snapshot", "cash_chf", "NUMERIC(18, 4)"),
+        ("monthly_value", "cash_chf", "NUMERIC(18, 4)"),
+    ):
+        if table in insp.get_table_names() and col not in {c["name"] for c in insp.get_columns(table)}:
+            with engine.begin() as conn:
+                conn.execute(text(f'ALTER TABLE "{table}" ADD COLUMN {col} {ddl}'))
     if "transaction" in insp.get_table_names():
         cols = {c["name"] for c in insp.get_columns("transaction")}
         if "kind" not in cols:

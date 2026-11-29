@@ -96,6 +96,15 @@ def _snap_chf(session: Session, snap: ParsedSnapshot, pending: dict[str, list[tu
     return to_chf(session, snap.value_native, ccy, snap.date)
 
 
+def _cash_chf(session: Session, snap: ParsedSnapshot, pending: dict[str, list[tuple[date, Decimal]]]) -> Decimal | None:
+    if snap.cash_native is None:
+        return None
+    try:
+        return _snap_chf(session, ParsedSnapshot(snap.date, snap.cash_native, snap.currency, snap.cash_chf), pending)
+    except ValueError:
+        return None
+
+
 def _newest_of_import(session: Session, import_id: int | None, fallback: date) -> date:
     if import_id is None:
         return fallback
@@ -105,7 +114,10 @@ def _newest_of_import(session: Session, import_id: int | None, fallback: date) -
     return d or fallback
 
 
-def _classify(session: Session, account_id: int | None, snap: ParsedSnapshot, chf: Decimal, newest: date) -> str:
+def _classify(
+    session: Session, account_id: int | None, snap: ParsedSnapshot, chf: Decimal, newest: date,
+    cash: Decimal | None = None,
+) -> str:
     """new | changed | unchanged | skipped"""
     if account_id is None:
         return "new"
@@ -119,6 +131,8 @@ def _classify(session: Session, account_id: int | None, snap: ParsedSnapshot, ch
     if ex.source == "manual":
         return "skipped"
     if Decimal(ex.value_chf) == chf:
+        if cash is not None and (ex.cash_chf is None or Decimal(ex.cash_chf) != cash):
+            return "changed"  # same value, newly known cash part
         return "unchanged"
     if newest >= _newest_of_import(session, ex.import_id, ex.date):
         return "changed"
@@ -153,7 +167,7 @@ def build_preview(session: Session, imp: Import, result: ImportResult) -> Previe
                 prev.warnings.append(f"{pa.name}: {s.date}: {e}")
                 ap.snap_skipped += 1
                 continue
-            attr = f"snap_{_classify(session, sugg, s, chf, newest)}"
+            attr = f"snap_{_classify(session, sugg, s, chf, newest, _cash_chf(session, s, pending))}"
             setattr(ap, attr, getattr(ap, attr) + 1)
         keys = dedup_keys(sugg if sugg is not None else "new", pa.transactions)
         existing = set()
@@ -290,7 +304,8 @@ def merge_result(
         newest = _newest_snapshot_date(pa, result.accounts)
         for s in pa.snapshots:
             chf = _snap_chf(session, s, pending)
-            verdict = _classify(session, acc.id, s, chf, newest)
+            cash = _cash_chf(session, s, pending)
+            verdict = _classify(session, acc.id, s, chf, newest, cash)
             if verdict in ("unchanged", "skipped"):
                 stats[f"snap_{verdict}"] += 1
                 continue
@@ -303,8 +318,9 @@ def merge_result(
                         Snapshot.account_id == acc.id, Snapshot.date == s.date, Snapshot.kind == s.kind
                     )
                 ).scalar_one()
-                snap.positions.clear()
-            snap.value_native, snap.value_chf = Decimal(s.value_native), chf
+                if s.positions or Decimal(snap.value_chf) != chf:  # a cash-only update keeps the positions
+                    snap.positions.clear()
+            snap.value_native, snap.value_chf, snap.cash_chf = Decimal(s.value_native), chf, cash
             snap.source, snap.import_id = source, import_id
             session.flush()
             for p in s.positions:

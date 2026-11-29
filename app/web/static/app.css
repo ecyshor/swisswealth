@@ -69,3 +69,6 @@ details { margin: 8px 0; } summary { cursor: pointer; color: var(--accent); }
 .acct { border-top: 1px solid var(--border); padding: 8px 0; }
 .htmx-indicator { opacity: 0; } .htmx-request .htmx-indicator { opacity: 1; }
 @media (max-width: 640px) { .big { font-size: 2rem; } main { padding: 12px; } }
+.mini { margin-top: .5rem; }
+.mini td { padding: 2px 6px; border: 0; }
+.toolbar { gap: .5rem; flex-wrap: wrap; }
