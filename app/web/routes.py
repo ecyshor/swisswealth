@@ -454,3 +454,63 @@ def export_snapshots(session: Session = Depends(get_session)):
     return Response(buf.getvalue(), media_type="text/csv",
                     headers={"Content-Disposition": 'attachment; filename="snapshots.csv"'})
 
+
+
+# ---------------------------------------------------------------- JSON API (scripts, agents)
+
+
+@router.get("/api/accounts")
+def api_accounts(session: Session = Depends(get_session)):
+    """Accounts with the date of their latest actual snapshot, so a caller knows what to fetch next."""
+    out = []
+    for a in session.execute(select(Account).order_by(Account.provider, Account.name)).scalars():
+        last = session.execute(
+            select(Snapshot.date).where(Snapshot.account_id == a.id, Snapshot.kind == "actual")
+            .order_by(Snapshot.date.desc()).limit(1)
+        ).scalar_one_or_none()
+        out.append({"id": a.id, "provider": a.provider, "name": a.name, "pillar": a.pillar,
+                    "external_ref": a.external_ref, "active": a.active,
+                    "last_snapshot": last.isoformat() if last else None})
+    return out
+
+
+@router.post("/api/import")
+async def api_import(files: list[UploadFile] = File(...), person_id: int | None = Form(None),
+                     session: Session = Depends(get_session)):
+    """Upload and confirm in one step. Accounts matching an existing one (provider + external ref) are merged
+    into it; unknown accounts are created owned 100% by `person_id`, or left in preview if none is given."""
+    if person_id is not None and session.get(Person, person_id) is None:
+        return Response('{"detail": "unknown person_id"}', status_code=400, media_type="application/json")
+    results = []
+    for f in files:
+        data = await f.read()
+        if not data:
+            continue
+        try:
+            members = imp_svc.expand_upload(f.filename or "upload", data)
+        except (ValueError, zipfile.BadZipFile):
+            members = [(f.filename or "upload", data)]
+        for name, content in members:
+            prev = imp_svc.stage_upload(session, name, content)
+            imp = prev.import_row
+            row = {"file": name, "import_id": imp.id, "provider": imp.provider, "warnings": prev.warnings}
+            if prev.duplicate:
+                row["status"] = "duplicate"
+            elif imp.status == "failed":
+                row.update(status="failed", error=imp.error)
+            elif not prev.accounts:
+                imp_svc.discard(session, imp.id)
+                row["status"] = "no_accounts"
+            elif any(ap.suggested_id is None for ap in prev.accounts) and person_id is None:
+                row["status"] = "needs_review"  # new account: confirm on the Import page or pass person_id
+            else:
+                mapping = {ap.index: ({"account_id": ap.suggested_id} if ap.suggested_id is not None
+                                      else {"account_id": "new", "owners": {person_id: "1"}})
+                           for ap in prev.accounts}
+                try:
+                    row.update(status="imported", stats=imp_svc.confirm(session, imp.id, mapping))
+                except (ValueError, KeyError) as e:
+                    session.rollback()
+                    row.update(status="failed", error=str(e))
+            results.append(row)
+    return {"results": results}

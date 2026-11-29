@@ -76,3 +76,22 @@ def test_settings_ibkr_token_encrypted(client, seeded, session):
     assert p.ibkr_token_enc and "tok123" not in p.ibkr_token_enc and p.ibkr_query_id == "42"
     html = client.get("/settings").text
     assert "tok123" not in html and "configured" in html
+
+
+def test_api_import_and_accounts(client, seeded, session):
+    csv1 = b"date,account,value,currency\n2024-03-31,ApiAcc,500,CHF\n"
+    files = [("files", ("a.csv", csv1, "text/csv"))]
+    # unknown account and no person: left for review
+    r = client.post("/api/import", files=files).json()["results"]
+    assert [x["status"] for x in r] == ["needs_review"]
+    assert client.post("/api/import", files=files, data={"person_id": "999"}).status_code == 400
+    r = client.post("/api/import", files=files, data={"person_id": str(seeded["a"].id)}).json()["results"]
+    assert r[0]["status"] == "imported"
+    assert client.post("/api/import", files=files).json()["results"][0]["status"] == "duplicate"
+    # a later file for the same account is matched without a person
+    csv2 = b"date,account,value,currency\n2024-04-30,ApiAcc,600,CHF\n"
+    r = client.post("/api/import", files=[("files", ("b.csv", csv2, "text/csv"))]).json()["results"]
+    assert r[0]["status"] == "imported"
+    accs = {a["name"]: a for a in client.get("/api/accounts").json()}
+    assert accs["ApiAcc"]["last_snapshot"] == "2024-04-30"
+    assert client.post("/api/import", files=[("files", ("x.bin", b"junk", "x"))]).json()["results"][0]["status"] == "failed"

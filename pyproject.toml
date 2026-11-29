@@ -31,7 +31,7 @@ packages = ["app"]
 [tool.ruff]
 line-length = 130
 target-version = "py312"
-extend-exclude = ["samples", ".claude"]
+extend-exclude = ["samples", ".claude/worktrees"]
 
 [tool.ruff.lint]
 select = ["E", "F", "I", "UP", "B"]
