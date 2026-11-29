@@ -88,6 +88,7 @@ def _compute(
 
     if txs:
         tx_chf = [(t.date, _tx_chf(session, t)) for t in txs]
+        last_known = max([a[0] for a in anchors] + [t.date for t in txs])
         for m in months:
             t_end = month_end(m)
             if anchors:
@@ -99,7 +100,10 @@ def _compute(
                 else:
                     delta = sum((v for d, v in tx_chf if t_end < d <= a_date), ZERO)
                     val, note = a_val - delta, f"balance from transactions back from anchor {a_date.isoformat()}"
-                points.append(_Point(m, val.quantize(Q), False, note))
+                if m > last_known:  # month entirely after the last statement or booking: carried forward
+                    points.append(_Point(m, val.quantize(Q), True, f"carried forward from {last_known.isoformat()}"))
+                else:
+                    points.append(_Point(m, val.quantize(Q), False, note))
             else:
                 val = sum((v for d, v in tx_chf if d <= t_end), ZERO)
                 points.append(_Point(m, val.quantize(Q), True, "running sum of transactions (no anchor)"))

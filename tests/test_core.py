@@ -178,7 +178,8 @@ def test_monthly_cash_from_transactions(session):
     rebuild_monthly(session, [acc.id], today=date(2024, 6, 10))
     mv = {m.month.month: m for m in session.query(MonthlyValue).filter_by(account_id=acc.id)}
     assert [mv[m].value_chf for m in range(1, 7)] == [D(x) for x in (1200, 1000, 1000, 1300, 1200, 1200)]
-    assert not any(m.estimated for m in mv.values())
+    assert not any(mv[m].estimated for m in range(1, 6))
+    assert mv[6].estimated and mv[6].source_note == "carried forward from 2024-05-20"
 
 
 def test_monthly_continuity_60_months(session):
