@@ -45,3 +45,10 @@ and call `register(YourImporter())` from `app/importers/__init__.py`. A parser r
 `ParsedSnapshot`s, optional `ParsedPosition`s and `ParsedTransaction`s) plus optional FX rates; the pipeline handles
 matching (provider + `external_ref`), CHF conversion, merging and the monthly rebuild.
 `GenericCsvImporter` (columns `date,account,value,currency`) is the reference implementation.
+
+## PostFinance
+
+Statement PDFs (`REP_P_*`), yearly interest statements (`TAX_P_*`), e-finance CSV exports and camt.053 XML are
+supported. Credit cards and loans use pillar `liability` (snapshots stored negative; net worth = assets - liabilities).
+
+TODO: credit card bills (PostFinance Card) - pending sample.

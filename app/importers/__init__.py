@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+from app.importers import postfinance  # noqa: F401  (registers on import)
 from app.importers.base import REGISTRY, Importer, ImportResult, detect, register
 from app.importers.generic_csv import GenericCsvImporter
 

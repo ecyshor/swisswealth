@@ -4,7 +4,8 @@
 {% block content %}
 <h1>{{ scope_person.name if scope_person else 'Household' }}</h1>
 <section class="hero">
-  <div class="total"><span class="label">Net worth (CHF)</span><span class="big">{{ totals.total|chf }}</span></div>
+  <div class="total"><span class="label">Net worth (CHF)</span><span class="big">{{ totals.total|chf }}</span>
+    {% if totals.liabilities %}<small class="muted">Assets {{ totals.assets|chf }} · Liabilities <span class="neg">{{ totals.liabilities|chf }}</span></small>{% endif %}</div>
   <div class="deltas">
     {% for key, label in [('1m', '1 month'), ('ytd', 'YTD'), ('1y', '1 year')] %}
     {% set c = ch[key] %}
@@ -22,7 +23,8 @@
 {% endif %}
 
 <section class="grid3">
-  <div class="card"><h2>By pillar</h2>{{ chart('c-pillar', 'doughnut', pillar) }}</div>
+  <div class="card"><h2>By pillar</h2>{{ chart('c-pillar', 'doughnut', pillar) }}
+    {% if totals.liabilities %}<p class="muted">Liabilities: <span class="neg">{{ totals.liabilities|chf }}</span></p>{% endif %}</div>
   <div class="card"><h2>By provider</h2>{{ chart('c-provider', 'doughnut', provider) }}</div>
   <div class="card"><h2>Liquid vs locked</h2>{{ chart('c-liquid', 'doughnut', liquid) }}
     <p class="muted">Liquid {{ totals.liquid|chf }} · Locked {{ totals.locked|chf }}</p></div>
