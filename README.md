@@ -18,6 +18,10 @@ Interactive Brokers sync, made with a read-only Flex token you create yourself.
 - **Month-over-month history.** The History page has one row per month: one column per account, the total,
   and the change in CHF and %. It includes yearly summary rows, a 1Y / 3Y / 5Y / all range picker and CSV
   export.
+- **A timeline per account.** Click an account name to open its page (`/accounts/<id>`): a value chart with
+  estimated months drawn dashed, month-over-month changes, the monthly table, every stored snapshot and the
+  latest transactions. Accounts with dense data (such as daily IBKR NAV) can switch to a daily view.
+  Values follow the person switcher.
 - **History from documents.** Imports keep every dated value a document contains, not just the latest one:
   - **IBKR:** daily NAV for the whole statement period.
   - **PostFinance:** the opening and closing balance of each statement, plus every booking.
@@ -181,6 +185,37 @@ curl -F files=@statement.pdf -F files=@reportings.zip http://127.0.0.1:8080/api/
 which accounts need newer data, downloads the missing statements from each provider in your Chrome
 (Claude in Chrome; you sign in yourself), and imports them. Ask Claude Code, run from this
 repository, to "update swisswealth".
+
+## Home Assistant
+
+`GET /api/summary` returns the current totals as JSON: net worth, assets, liabilities, liquid and locked
+amounts, the 1M / YTD / 1Y changes, splits by pillar and provider, per-person net worth and every account.
+Amounts are CHF rounded to two decimals. Add `?person_id=<id>` to scope everything to one person
+(shares applied). A change is `null` when there is not enough history yet.
+
+A REST sensor in `configuration.yaml`:
+
+```yaml
+rest:
+  - resource: http://<host>:8080/api/summary
+    scan_interval: 3600
+    sensor:
+      - name: "Net worth"
+        value_template: "{{ value_json.net_worth }}"
+        unit_of_measurement: CHF
+        state_class: measurement
+      - name: "Net worth change 1M"
+        value_template: "{{ value_json.change_1m }}"
+        unit_of_measurement: CHF
+        state_class: measurement
+      - name: "Pillar 3a"
+        value_template: "{{ value_json.by_pillar['3a'] }}"
+        unit_of_measurement: CHF
+        state_class: measurement
+```
+
+Because the sensors have a `state_class`, Home Assistant records long-term statistics for them, which
+gives you a history graph without any extra setup.
 
 ## Limitations
 

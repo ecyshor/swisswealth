@@ -3,24 +3,34 @@ from __future__ import annotations
 import csv
 import importlib
 import io
+import re
 import zipfile
 from datetime import date
 from decimal import Decimal, InvalidOperation
 from pathlib import Path
 from urllib.parse import quote
 
-from fastapi import APIRouter, Depends, File, Form, Request, UploadFile
+from fastapi import APIRouter, Depends, File, Form, HTTPException, Query, Request, UploadFile
 from fastapi.responses import HTMLResponse, RedirectResponse, Response
 from fastapi.templating import Jinja2Templates
-from sqlalchemy import select
+from sqlalchemy import func, select
 from sqlalchemy.orm import Session
 
 from app import crypto
 from app.db import get_session
-from app.models import Account, AccountOwner, Import, Person, Snapshot, validate_shares
+from app.models import (
+    Account,
+    AccountOwner,
+    Import,
+    MonthlyValue,
+    Person,
+    Snapshot,
+    Transaction,
+    validate_shares,
+)
 from app.services import imports as imp_svc
 from app.services.monthly import rebuild_monthly, series
-from app.services.networth import changes, current_totals
+from app.services.networth import changes, current_totals, deltas, latest_actual
 
 router = APIRouter()
 templates = Jinja2Templates(directory=str(Path(__file__).parent / "templates"))
@@ -92,6 +102,11 @@ def go(url: str, msg: str | None = None) -> RedirectResponse:
     if msg:
         url += ("&" if "?" in url else "?") + "msg=" + quote(msg)
     return RedirectResponse(url, status_code=303)
+
+
+def safe_next(url: str) -> str:
+    """Only allow redirects back to our own account pages."""
+    return url if url == "/accounts" or re.fullmatch(r"/accounts/\d+", url) else "/accounts"
 
 
 def parse_owners(form, prefix: str, persons: list[Person]) -> dict[int, Decimal]:
@@ -274,8 +289,6 @@ def account_delete(account_id: int, session: Session = Depends(get_session)):
     if acc:
         from sqlalchemy import delete as sa_delete
 
-        from app.models import MonthlyValue, Transaction
-
         for m in (Snapshot, Transaction, MonthlyValue):
             session.execute(sa_delete(m).where(m.account_id == account_id))
         session.delete(acc)
@@ -285,8 +298,11 @@ def account_delete(account_id: int, session: Session = Depends(get_session)):
 
 @router.post("/accounts/{account_id}/snapshot")
 def snapshot_add(account_id: int, d: str = Form(..., alias="date"), value: str = Form(...),
-                 currency: str = Form("CHF"), session: Session = Depends(get_session)):
+                 currency: str = Form("CHF"), next_url: str = Form("/accounts", alias="next"),
+                 session: Session = Depends(get_session)):
     from app.models import to_chf
+
+    back = safe_next(next_url)
 
     acc = session.get(Account, account_id)
     try:
@@ -296,7 +312,7 @@ def snapshot_add(account_id: int, d: str = Form(..., alias="date"), value: str =
         native = Decimal(value.replace("'", "").replace(",", "."))
         chf = to_chf(session, native, currency, day)
     except (ValueError, InvalidOperation) as e:
-        return go("/accounts", f"Error: {e}")
+        return go(back, f"Error: {e}")
     snap = session.execute(select(Snapshot).where(Snapshot.account_id == account_id, Snapshot.date == day,
                                                    Snapshot.kind == "actual")).scalar_one_or_none()
     if snap is None:
@@ -305,18 +321,121 @@ def snapshot_add(account_id: int, d: str = Form(..., alias="date"), value: str =
     snap.value_native, snap.value_chf, snap.source, snap.import_id = native, chf, "manual", None
     session.commit()
     rebuild_monthly(session, [account_id])
-    return go("/accounts", "Snapshot saved")
+    return go(back, "Snapshot saved")
 
 
 @router.post("/snapshots/{snapshot_id}/delete")
-def snapshot_delete(snapshot_id: int, session: Session = Depends(get_session)):
+def snapshot_delete(snapshot_id: int, next_url: str = Form("/accounts", alias="next"),
+                    session: Session = Depends(get_session)):
     snap = session.get(Snapshot, snapshot_id)
     if snap:
         aid = snap.account_id
         session.delete(snap)
         session.commit()
         rebuild_monthly(session, [aid])
-    return go("/accounts", "Snapshot deleted")
+    return go(safe_next(next_url), "Snapshot deleted")
+
+
+# ------------------------------------------------------- account timeline
+
+MAX_POINTS = 1500
+SNAP_PAGE = 50
+
+
+def _downsample(items: list, limit: int = MAX_POINTS) -> list:
+    """Evenly thin a list to at most `limit` items, always keeping the first and the last."""
+    n = len(items)
+    if n <= limit:
+        return items
+    idx = sorted({round(i * (n - 1) / (limit - 1)) for i in range(limit)})
+    return [items[i] for i in idx]
+
+
+@router.get("/accounts/{account_id}", response_class=HTMLResponse)
+def account_page(account_id: int, request: Request, rng_q: str = Query("all", alias="range"),
+                 daily: int = 0, snaps: str = "",
+                 session: Session = Depends(get_session)):
+    acc = session.get(Account, account_id)
+    if acc is None:
+        raise HTTPException(status_code=404, detail="Account not found")
+    rng = rng_q if rng_q in RANGES else "all"
+    scope = _scope(request, session)
+    share = Decimal(1) if scope is None else sum((Decimal(o.share) for o in acc.owners if o.person_id == scope),
+                                                  Decimal(0))
+    q = Decimal("0.01")
+
+    mvs = session.execute(select(MonthlyValue).where(MonthlyValue.account_id == acc.id)
+                          .order_by(MonthlyValue.month)).scalars().all()
+    months: list[dict] = []
+    prev: Decimal | None = None
+    for m in mvs:
+        v = (Decimal(m.value_chf) * share).quantize(q)
+        d = None if prev is None else v - prev
+        pct = None if not prev or d is None else d / prev * 100
+        months.append({"month": m.month, "value": v, "estimated": bool(m.estimated), "note": m.source_note,
+                       "delta": d, "pct": pct})
+        prev = v
+    ch = deltas({m["month"]: m["value"] for m in months}, months[-1]["month"]) if months else None
+
+    latest = latest_actual(session, acc.id)
+    latest_value = Decimal(latest.value_chf) * share if latest else None
+
+    n = RANGES[rng]
+    shown = months[-n:] if n else months
+    start = shown[0]["month"] if shown else None
+
+    actual = session.execute(select(Snapshot).where(Snapshot.account_id == acc.id, Snapshot.kind == "actual")
+                             .order_by(Snapshot.date)).scalars().all()
+    proj = session.execute(select(Snapshot).where(Snapshot.account_id == acc.id, Snapshot.kind == "projection")
+                           .order_by(Snapshot.date)).scalars().all()
+    dense = len(actual) > len(months) + 1
+    use_daily = bool(daily) and bool(actual)
+
+    def fmt_key(d: date) -> str:
+        return d.isoformat() if use_daily else d.strftime("%Y-%m")
+
+    if use_daily:
+        pts = _downsample([s for s in actual if start is None or s.date >= start])
+        labels = [s.date.isoformat() for s in pts]
+        values: list[float | None] = [float((Decimal(s.value_chf) * share).quantize(q)) for s in pts]
+        est = [False] * len(pts)
+        notes = [s.source for s in pts]
+    else:
+        labels = [m["month"].strftime("%Y-%m") for m in shown]
+        values = [float(m["value"]) for m in shown]
+        est = [m["estimated"] for m in shown]
+        notes = [m["note"] for m in shown]
+    pvals: dict[str, float] = {}
+    for s in proj:
+        if start is None or s.date >= start:
+            pvals[fmt_key(s.date)] = float((Decimal(s.value_chf) * share).quantize(q))
+    for k in sorted(pvals):
+        if k not in labels:
+            labels.append(k)
+            values.append(None)
+            est.append(False)
+            notes.append("")
+    order = sorted(range(len(labels)), key=lambda i: labels[i])
+    labels, values, est, notes = ([x[i] for i in order] for x in (labels, values, est, notes))
+    chart = {"labels": labels, "values": values, "estimated": est, "notes": notes,
+             "projection": [pvals.get(k) for k in labels] if pvals else [], "daily": use_daily}
+    bars = {"labels": [m["month"].strftime("%Y-%m") for m in shown],
+            "values": [float(m["delta"]) if m["delta"] is not None else 0 for m in shown]}
+
+    snap_total = session.execute(select(func.count()).select_from(Snapshot)
+                                 .where(Snapshot.account_id == acc.id)).scalar_one()
+    snap_q = (select(Snapshot, Import.filename).outerjoin(Import, Snapshot.import_id == Import.id)
+              .where(Snapshot.account_id == acc.id).order_by(Snapshot.date.desc(), Snapshot.id.desc()))
+    if snaps != "all":
+        snap_q = snap_q.limit(SNAP_PAGE)
+    snap_rows = session.execute(snap_q).all()
+    txs = session.execute(select(Transaction).where(Transaction.account_id == acc.id)
+                          .order_by(Transaction.date.desc(), Transaction.id.desc()).limit(50)).scalars().all()
+    pmap = {p.id: p for p in session.execute(select(Person)).scalars()}
+    return render(request, session, "account.html", acc=acc, share=share, ch=ch, latest=latest,
+                  latest_value=latest_value, months=list(reversed(shown)), acct_chart=chart, bars=bars, rng=rng,
+                  ranges=list(RANGES), daily=use_daily, dense=dense, snap_rows=snap_rows,
+                  snap_total=snap_total, show_all=snaps == "all", txs=txs, pmap=pmap, today=date.today())
 
 
 # ------------------------------------------------------------------ import
@@ -514,3 +633,30 @@ def api_import(files: list[UploadFile] = File(...), person_id: int | None = Form
                     row.update(status="failed", error=str(e))
             results.append(row)
     return {"results": results}
+
+
+def _r2(v) -> float:
+    return round(float(v), 2)
+
+
+@router.get("/api/summary")
+def api_summary(person_id: int | None = None, session: Session = Depends(get_session)):
+    """Compact JSON for dashboards (e.g. Home Assistant REST sensors); optional person scope applies shares."""
+    if person_id is not None and session.get(Person, person_id) is None:
+        raise HTTPException(status_code=404, detail="Unknown person")
+    t = current_totals(session, person_id)
+    ch = changes(session, person_id)
+    people = session.execute(select(Person).order_by(Person.id)).scalars().all()
+    return {
+        "as_of": date.today().isoformat(), "currency": "CHF",
+        "net_worth": _r2(t.total), "assets": _r2(t.assets), "liabilities": _r2(t.liabilities),
+        "liquid": _r2(t.liquid), "locked": _r2(t.locked),
+        **{f"change_{k}": (_r2(ch[k]["chf"]) if ch[k] else None) for k in ("1m", "ytd", "1y")},
+        "by_pillar": {k: _r2(v) for k, v in t.by_pillar.items()},
+        "by_provider": {k: _r2(v) for k, v in t.by_provider.items()},
+        "persons": [{"id": p.id, "name": p.name, "net_worth": _r2(current_totals(session, p.id).total)}
+                    for p in people if person_id is None or p.id == person_id],
+        "accounts": [{"id": r.account.id, "name": r.account.name, "provider": r.account.provider,
+                      "pillar": r.account.pillar, "value": _r2(r.value),
+                      "as_of": r.date.isoformat() if r.date else None} for r in t.rows],
+    }

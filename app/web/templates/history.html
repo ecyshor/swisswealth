@@ -13,7 +13,7 @@
 <section class="card"><div class="scroll"><table class="hist">
 <thead>
 <tr><th rowspan="2">Month</th>{% for g in groups %}<th colspan="{{ g.n }}" class="grp">{{ g.label }}</th>{% endfor %}<th rowspan="2" class="num">Total</th><th rowspan="2" class="num">Δ CHF</th><th rowspan="2" class="num">Δ %</th></tr>
-<tr>{% for a in used %}<th class="num">{{ accs[a].name }}</th>{% endfor %}</tr>
+<tr>{% for a in used %}<th class="num"><a href="/accounts/{{ a }}">{{ accs[a].name }}</a></th>{% endfor %}</tr>
 </thead>
 <tbody>
 {% for e in entries %}
