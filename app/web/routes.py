@@ -29,6 +29,7 @@ from app.models import (
     validate_shares,
 )
 from app.services import imports as imp_svc
+from app.services.assetclass import CLASS_COLORS, CLASS_LABELS, CLASSES, asset_class
 from app.services.monthly import FLOW_PROVIDERS, month_end, rebuild_monthly, series
 from app.services.networth import changes, current_totals, deltas, latest_actual
 from app.services.performance import flow_items, flows_by_month, performance, performance_periods, tracks_flows
@@ -73,7 +74,9 @@ def sign_class(v) -> str:
 
 
 templates.env.filters.update(chf=fmt_chf, signed=fmt_signed, pct=fmt_pct, sign=sign_class)
-templates.env.globals.update(PILLARS=PILLARS, PROVIDERS=PROVIDERS)
+ASSET_CLASS_CHOICES = {"": "Automatic", **CLASS_LABELS}
+templates.env.globals.update(PILLARS=PILLARS, PROVIDERS=PROVIDERS, CLASS_LABELS=CLASS_LABELS,
+                             ASSET_CLASS_CHOICES=ASSET_CLASS_CHOICES)
 
 
 # ----------------------------------------------------------------- helpers
@@ -166,7 +169,14 @@ def dashboard(request: Request, session: Session = Depends(get_session)):
     prov = {k: v for k, v in totals.by_provider.items() if v > 0}
     provider = {"labels": list(prov), "values": [float(v) for v in prov.values()]}
     inv = performance(session, scope, date(date.today().year, 1, 1))["total"]
+    cls_total = sum(totals.by_class.values(), Decimal(0))
+    classes = [{"key": c, "label": CLASS_LABELS[c], "color": CLASS_COLORS[c], "value": totals.by_class[c],
+                "pct": (totals.by_class[c] / cls_total * 100) if cls_total else None} for c in CLASSES]
+    by_class = {"labels": [x["label"] for x in classes if x["value"] > 0],
+                "values": [float(x["value"]) for x in classes if x["value"] > 0],
+                "colors": [CLASS_COLORS[x["key"]] for x in classes if x["value"] > 0]}
     return render(request, session, "dashboard.html", totals=totals, ch=ch, area=area, pillar=pillar,
+                  classes=classes, by_class=by_class,
                   provider=provider, inv=inv, liquid={"labels": ["Liquid", "Locked"],
                                              "values": [float(totals.liquid), float(totals.locked)]},
                   inv_providers=[x.upper() for x in FLOW_PROVIDERS])
@@ -218,10 +228,16 @@ def history(request: Request, range: str = "3y", session: Session = Depends(get_
             groups[-1]["n"] += 1
         else:
             groups.append({"pillar": pk, "label": PILLARS.get(pk, pk), "n": 1})
+    view = "type" if request.query_params.get("view") == "type" else "accounts"
+    class_area = {"labels": [r["month"].strftime("%Y-%m") for r in shown],
+                  "datasets": [{"label": CLASS_LABELS[c], "color": CLASS_COLORS[c],
+                                "data": [float(r["classes"][c]) for r in shown]} for c in CLASSES]}
+    has_liab = any(r["liabilities"] for r in shown)
     bars = {"labels": [r["month"].strftime("%Y-%m") for r in shown],
             "values": [float(r["delta"]) if r["delta"] is not None else 0 for r in shown]}
     return render(request, session, "history.html", entries=entries, accs=accs, used=used, groups=groups,
-                  bars=bars, rng=rng, ranges=list(RANGES))
+                  bars=bars, rng=rng, ranges=list(RANGES), view=view, class_area=class_area, has_liab=has_liab,
+                  classes=CLASSES)
 
 
 @router.get("/history.csv")
@@ -267,6 +283,8 @@ async def account_save(request: Request, session: Session = Depends(get_session)
         acc.provider = str(form.get("provider") or "other")
         acc.currency = str(form.get("currency") or "CHF").upper()[:3]
         acc.pillar = str(form.get("pillar") or "free")
+        cls = str(form.get("asset_class") or "")
+        acc.asset_class = cls if cls in CLASSES else ""
         acc.liquid = bool(form.get("liquid"))
         acc.active = bool(form.get("active")) if aid else True
         acc.external_ref = str(form.get("external_ref") or "").strip() or None
@@ -640,7 +658,7 @@ def api_accounts(session: Session = Depends(get_session)):
             .order_by(Snapshot.date.desc()).limit(1)
         ).scalar_one_or_none()
         out.append({"id": a.id, "provider": a.provider, "name": a.name, "pillar": a.pillar,
-                    "external_ref": a.external_ref, "active": a.active,
+                    "external_ref": a.external_ref, "active": a.active, "asset_class": asset_class(a),
                     "last_snapshot": last.isoformat() if last else None})
     return out
 
@@ -721,6 +739,7 @@ def api_summary(person_id: int | None = None, session: Session = Depends(get_ses
         "liquid": _r2(t.liquid), "locked": _r2(t.locked),
         **{f"change_{k}": (_r2(ch[k]["chf"]) if ch[k] else None) for k in ("1m", "ytd", "1y")},
         "investments": {"ytd": inv_out(inv["ytd"]), "1y": inv_out(inv["1y"])},
+        "by_class": {c: _r2(t.by_class[c]) for c in CLASSES},
         "by_pillar": {k: _r2(v) for k, v in t.by_pillar.items()},
         "by_provider": {k: _r2(v) for k, v in t.by_provider.items()},
         "persons": [{"id": p.id, "name": p.name, "net_worth": _r2(current_totals(session, p.id).total)}

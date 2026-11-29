@@ -82,8 +82,10 @@ class IbkrFlexImporter:
                 if d is None or total is None:
                     warnings.append(f"{acc_id}: skipped summary row with invalid date/total")
                     continue
+                cash = _dec(r.get("cash"))
                 by_date[d] = ParsedSnapshot(
-                    date=d, value_native=total, currency=base, value_chf=total if base == "CHF" else None
+                    date=d, value_native=total, currency=base, value_chf=total if base == "CHF" else None,
+                    cash_native=cash, cash_chf=cash if base == "CHF" else None,
                 )
 
             positions = self._positions(st, acc_id, warnings)

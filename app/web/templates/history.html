@@ -5,11 +5,33 @@
 <h1>History</h1>
 <div class="toolbar">
   <div class="seg">{% for r in ranges %}<a href="/history?range={{ r }}" class="{{ 'active' if r == rng }}">{{ r|upper if r != 'all' else 'All' }}</a>{% endfor %}</div>
+  <div class="seg"><a href="/history?range={{ rng }}" class="{{ 'active' if view == 'accounts' }}">By account</a><a href="/history?range={{ rng }}&view=type" class="{{ 'active' if view == 'type' }}">By type</a></div>
   <a class="btn" href="/history.csv">Export CSV</a>
 </div>
+{% if class_area.labels %}
+<section class="card"><h2>Cash, securities and pension (CHF)</h2>{{ chart('c-class-area', 'area', class_area) }}</section>
+{% endif %}
 {% if bars.labels %}
 <section class="card"><h2>Month-over-month change (CHF)</h2>{{ chart('c-delta', 'delta', bars) }}</section>
 {% endif %}
+{% if view == 'type' %}
+<section class="card"><div class="scroll"><table class="hist">
+<thead><tr><th>Month</th>{% for c in classes %}<th class="num">{{ CLASS_LABELS[c] }}</th>{% endfor %}{% if has_liab %}<th class="num">Liabilities</th>{% endif %}<th class="num">Total</th><th class="num">Δ CHF</th><th class="num">Δ %</th></tr></thead>
+<tbody>
+{% for e in entries %}{% if e.kind == 'month' %}{% set r = e.r %}
+<tr><td>{{ r.month.strftime('%Y-%m') }}</td>
+{% for c in classes %}<td class="num">{{ r.classes[c]|chf }}</td>{% endfor %}
+{% if has_liab %}<td class="num">{{ r.liabilities|chf }}</td>{% endif %}
+<td class="num"><b>{{ r.total|chf }}</b></td>
+<td class="num {{ r.delta|sign }}">{{ r.delta|signed }}</td><td class="num {{ r.delta|sign }}">{{ r.delta_pct|pct }}</td></tr>
+{% else %}{% set y = e.y %}
+<tr class="year"><td colspan="{{ classes|length + (1 if has_liab else 0) + 1 }}">{{ y.year }} – value at {{ y.month.strftime('%b') }}</td>
+<td class="num"><b>{{ y.total|chf }}</b></td><td class="num {{ y.delta|sign }}">{{ y.delta|signed }}</td><td class="num {{ y.delta|sign }}">{{ y.pct|pct }}</td></tr>
+{% endif %}
+{% else %}<tr><td colspan="7" class="muted">No history yet.</td></tr>{% endfor %}
+</tbody></table></div>
+<p class="muted">Securities exclude IBKR cash; where the cash part is unknown the whole account counts in its type.</p></section>
+{% else %}
 <section class="card"><div class="scroll"><table class="hist">
 <thead>
 <tr><th rowspan="2">Month</th>{% for g in groups %}<th colspan="{{ g.n }}" class="grp">{{ g.label }}</th>{% endfor %}<th rowspan="2" class="num">Total</th><th rowspan="2" class="num">Δ CHF</th><th rowspan="2" class="num">Δ %</th></tr>
@@ -30,4 +52,5 @@
 {% else %}<tr><td colspan="{{ used|length + 4 }}" class="muted">No history yet.</td></tr>{% endfor %}
 </tbody></table></div>
 <p class="muted">Lighter cells are estimated (interpolated or carried forward); hover for details.</p></section>
+{% endif %}
 {% endblock %}

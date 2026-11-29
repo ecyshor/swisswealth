@@ -11,6 +11,7 @@ from sqlalchemy import select
 from sqlalchemy.orm import Session
 
 from app.models import Account, Snapshot
+from app.services.assetclass import CLASSES, split
 from app.services.monthly import add_months, month_start, series
 
 ZERO = Decimal(0)
@@ -34,6 +35,7 @@ class Totals:
     total: Decimal = ZERO
     by_pillar: dict[str, Decimal] = field(default_factory=dict)
     by_provider: dict[str, Decimal] = field(default_factory=dict)
+    by_class: dict[str, Decimal] = field(default_factory=lambda: {c: ZERO for c in CLASSES})  # assets only
     liquid: Decimal = ZERO
     locked: Decimal = ZERO
     liabilities: Decimal = ZERO  # sum of liability accounts (stored negative)
@@ -68,6 +70,9 @@ def current_totals(session: Session, scope: int | None = None, today: date | Non
         stale = snap is None or (today - snap.date).days > stale_days(a.pillar)
         t.rows.append(AccountRow(a, value, snap.date if snap else None, share, stale))
         t.total += value
+        cash = None if snap is None or snap.cash_chf is None else Decimal(snap.cash_chf) * share
+        for c, v in split(a, value, cash).items():
+            t.by_class[c] += v
         by_pillar[a.pillar] += value
         by_provider[a.provider] += value
         if a.pillar == "liability":

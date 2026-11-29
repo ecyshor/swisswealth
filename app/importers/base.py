@@ -25,6 +25,8 @@ class ParsedSnapshot:
     currency: str = "CHF"
     value_chf: Decimal | None = None  # if None, pipeline converts via FxRate
     kind: str = "actual"  # or "projection"
+    cash_native: Decimal | None = None  # cash part of the value, if the provider reports it
+    cash_chf: Decimal | None = None  # if None (and cash_native set), pipeline converts via FxRate
     positions: list[ParsedPosition] = field(default_factory=list)
 
 

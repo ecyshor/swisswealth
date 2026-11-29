@@ -33,7 +33,7 @@
         plugins: { tooltip: tooltipNum, legend: { labels: { color: tick.color } } } } };
     } else if (kind === "doughnut") {
       cfg = { type: "doughnut", data: { labels: d.labels, datasets: [{ data: d.values,
-        backgroundColor: d.labels.map(function (_, i) { return PALETTE[i % PALETTE.length]; }), borderWidth: 0 }] },
+        backgroundColor: d.colors || d.labels.map(function (_, i) { return PALETTE[i % PALETTE.length]; }), borderWidth: 0 }] },
         options: { responsive: true, maintainAspectRatio: false, plugins: { tooltip: tooltipNum, legend: { position: "bottom", labels: { color: tick.color } } } } };
     } else if (kind === "account") {
       var est = d.estimated || [];
