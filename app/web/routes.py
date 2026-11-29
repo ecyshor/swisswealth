@@ -3,6 +3,7 @@ from __future__ import annotations
 import csv
 import importlib
 import io
+import zipfile
 from datetime import date
 from decimal import Decimal, InvalidOperation
 from pathlib import Path
@@ -339,7 +340,12 @@ async def import_upload(request: Request, files: list[UploadFile] = File(...),
         data = await f.read()
         if not data:
             continue
-        previews.append(imp_svc.stage_upload(session, f.filename or "upload", data))
+        try:
+            members = imp_svc.expand_upload(f.filename or "upload", data)
+        except (ValueError, zipfile.BadZipFile):
+            members = [(f.filename or "upload", data)]
+        for name, content in members:
+            previews.append(imp_svc.stage_upload(session, name, content))
     return render(request, session, "_previews.html", previews=previews)
 
 

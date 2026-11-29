@@ -2,8 +2,7 @@
 
 from __future__ import annotations
 
-from app.importers import ibkr  # noqa: F401
-from app.importers import postfinance  # noqa: F401
+from app.importers import axa, ibkr, postfinance, viac  # noqa: F401  (register on import)
 from app.importers.base import REGISTRY, Importer, ImportResult, detect, register
 from app.importers.generic_csv import GenericCsvImporter
 
