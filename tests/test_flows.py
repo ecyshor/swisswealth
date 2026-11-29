@@ -254,7 +254,7 @@ def test_account_page_with_flows(flow_client):
 def test_dashboard_and_summary_with_flows(flow_client):
     c, acc, p = flow_client
     html = c.get("/").text
-    assert "Investments (IBKR) YTD" in html and "https://" not in html
+    assert "Investments YTD" in html and "IBKR, VIAC" in html and "https://" not in html
     assert c.get("/", params={"p": p.id}).status_code == 200
     j = c.get("/api/summary").json()
     assert set(j["investments"]) == {"ytd", "1y"}
@@ -264,7 +264,7 @@ def test_dashboard_and_summary_with_flows(flow_client):
 
 def test_pages_without_flow_accounts(seeded):
     with TestClient(create_app()) as c:
-        assert "Investments (IBKR)" not in c.get("/").text
+        assert "Investments" not in c.get("/").text
         inv = c.get("/api/summary").json()["investments"]
         assert inv["ytd"]["market_gain"] is None and inv["1y"]["market_gain_pct"] is None
         assert "Performance" not in c.get(f"/accounts/{seeded['joint'].id}").text

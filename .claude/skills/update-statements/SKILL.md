@@ -69,8 +69,9 @@ steps below no longer match, find the equivalent page, and stop and ask after 2â
     portfolios.
   - Filter for reportings dated after `last_snapshot` and download them. Selecting all and
     downloading as a zip works.
-  - Tax certificates and deposit confirmations hold no balance; the importer skips them, so they
-    are optional.
+  - Also download the deposit confirmations dated after `last_snapshot`: they are imported as
+    deposits, which lets the app separate contributions from market gain (needed, no longer
+    optional). Tax certificates hold no balance and the importer skips them, so they stay optional.
 - **AXA (BVG pension fund, myAXA):** under documents, download the pension fund certificates dated
   after `last_snapshot`. Chrome may block repeated downloads from the site; ask the user to allow
   multiple downloads, then remove byte-identical ` (1)` duplicates.
@@ -95,8 +96,7 @@ Each result has a `status`:
 - `duplicate`: this exact file was already imported. Fine.
 - `needs_review`: it contains an account the app doesn't know. Tell the user to confirm it on the
   Import page (where they can choose owners and shares), or re-run with `person_id`.
-- `no_accounts`: a document with no balance, such as a VIAC tax certificate or deposit
-  confirmation. Fine.
+- `no_accounts`: a document with no account data, such as a VIAC tax certificate. Fine.
 - `failed`: no importer recognised the file, or parsing failed. Report the file name and `error`;
   if a provider changed its format, suggest a manual snapshot.
 

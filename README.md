@@ -61,8 +61,9 @@ Interactive Brokers sync, made with a read-only Flex token you create yourself.
 | Any bank (ISO 20022) | camt.053 XML | Closing balances and bookings |
 | Anything else | CSV with columns `date,account,value,currency`, or manual snapshots in the UI | Values at the dates you provide |
 
-VIAC tax certificates and deposit confirmations are recognised but skipped, because they contain no
-balance. The AXA certificates are scanned images: they are read with OCR (tesseract, included in the
+VIAC deposit confirmations are imported as deposits (no balance), so the app can show market gain
+excluding your contributions, like for IBKR; download them together with the reportings. VIAC tax
+certificates are recognised but skipped, because they contain no balance. The AXA certificates are scanned images: they are read with OCR (tesseract, included in the
 image), so check the imported values once.
 
 ## Setup
@@ -129,8 +130,8 @@ Where to get the files:
 
 - **PostFinance (e-finance):** download the account statement PDFs from the document archive, or
   export bookings as CSV or camt.053.
-- **VIAC:** in the web app, go to Documents, filter for reportings and download them (a zip of the
-  selection works).
+- **VIAC:** in the web app, go to Documents, filter for reportings and download them, and the deposit
+  confirmations as well (a zip of the selection works).
 - **AXA:** download the pension fund certificates from the myAXA portal.
 - **Interactive Brokers:** see below.
 
