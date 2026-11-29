@@ -1,0 +1,17 @@
+{% extends "base.html" %}
+{% block title %}Import · swisswealth{% endblock %}
+{% block content %}
+<h1>Import</h1>
+<form id="upload" hx-post="/import/upload" hx-encoding="multipart/form-data" hx-target="#previews" hx-indicator="#spin">
+  <div id="drop" class="drop"><p>Drop statements here or <label class="link">browse<input type="file" name="files" multiple hidden></label></p>
+  <span id="spin" class="htmx-indicator muted">Uploading…</span></div>
+</form>
+<div id="previews">{% include "_previews.html" %}</div>
+
+<section class="card"><h2>Import history</h2>
+<table><thead><tr><th>When</th><th>File</th><th>Provider</th><th>Status</th></tr></thead><tbody>
+{% for i in history %}<tr><td>{{ i.uploaded_at.strftime('%Y-%m-%d %H:%M') }}</td><td>{{ i.filename }}</td><td>{{ i.provider or '–' }}</td>
+<td>{{ i.status }}{% if i.error %} <small class="neg">{{ i.error }}</small>{% endif %}</td></tr>
+{% else %}<tr><td colspan="4" class="muted">Nothing imported yet.</td></tr>{% endfor %}
+</tbody></table></section>
+{% endblock %}

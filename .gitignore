@@ -6,3 +6,4 @@ __pycache__/
 data/
 samples/private/
 .env
+.claude/

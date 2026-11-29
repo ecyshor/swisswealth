@@ -1,0 +1,44 @@
+{% extends "base.html" %}
+{% from "_macros.html" import chart %}
+{% block title %}Dashboard · swisswealth{% endblock %}
+{% block content %}
+<h1>{{ scope_person.name if scope_person else 'Household' }}</h1>
+<section class="hero">
+  <div class="total"><span class="label">Net worth (CHF)</span><span class="big">{{ totals.total|chf }}</span>
+    {% if totals.liabilities %}<small class="muted">Assets {{ totals.assets|chf }} · Liabilities <span class="neg">{{ totals.liabilities|chf }}</span></small>{% endif %}</div>
+  <div class="deltas">
+    {% for key, label in [('1m', '1 month'), ('ytd', 'YTD'), ('1y', '1 year')] %}
+    {% set c = ch[key] %}
+    <div class="delta"><span class="label">{{ label }}</span>
+      {% if c %}<span class="{{ c.chf|sign }}">{{ c.chf|signed }} <small>{{ c.pct|pct }}</small></span>{% else %}<span class="muted">–</span>{% endif %}
+    </div>
+    {% endfor %}
+  </div>
+</section>
+
+{% if area.labels %}
+<section class="card"><h2>History</h2>{{ chart('c-area', 'area', area) }}</section>
+{% else %}
+<section class="card"><p class="muted">No data yet. Add accounts and import statements or enter manual snapshots.</p></section>
+{% endif %}
+
+<section class="grid3">
+  <div class="card"><h2>By pillar</h2>{{ chart('c-pillar', 'doughnut', pillar) }}
+    {% if totals.liabilities %}<p class="muted">Liabilities: <span class="neg">{{ totals.liabilities|chf }}</span></p>{% endif %}</div>
+  <div class="card"><h2>By provider</h2>{{ chart('c-provider', 'doughnut', provider) }}</div>
+  <div class="card"><h2>Liquid vs locked</h2>{{ chart('c-liquid', 'doughnut', liquid) }}
+    <p class="muted">Liquid {{ totals.liquid|chf }} · Locked {{ totals.locked|chf }}</p></div>
+</section>
+
+<section class="card"><h2>Accounts</h2>
+<div class="scroll"><table>
+<thead><tr><th>Account</th><th>Provider</th><th>Pillar</th><th class="num">Value CHF</th><th>As of</th></tr></thead>
+<tbody>
+{% for r in totals.rows %}
+<tr><td>{{ r.account.name }}{% if r.share != 1 %} <small class="muted">({{ (r.share*100)|round(0)|int }}%)</small>{% endif %}</td>
+<td>{{ r.account.provider }}</td><td>{{ PILLARS.get(r.account.pillar, r.account.pillar) }}</td>
+<td class="num">{{ r.value|chf }}</td>
+<td>{{ r.date or '–' }} {% if r.stale %}<span class="badge warn">stale</span>{% endif %}</td></tr>
+{% else %}<tr><td colspan="5" class="muted">No accounts.</td></tr>{% endfor %}
+</tbody></table></div></section>
+{% endblock %}

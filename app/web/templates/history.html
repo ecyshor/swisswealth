@@ -1,0 +1,33 @@
+{% extends "base.html" %}
+{% from "_macros.html" import chart %}
+{% block title %}History · swisswealth{% endblock %}
+{% block content %}
+<h1>History</h1>
+<div class="toolbar">
+  <div class="seg">{% for r in ranges %}<a href="/history?range={{ r }}" class="{{ 'active' if r == rng }}">{{ r|upper if r != 'all' else 'All' }}</a>{% endfor %}</div>
+  <a class="btn" href="/history.csv">Export CSV</a>
+</div>
+{% if bars.labels %}
+<section class="card"><h2>Month-over-month change (CHF)</h2>{{ chart('c-delta', 'delta', bars) }}</section>
+{% endif %}
+<section class="card"><div class="scroll"><table class="hist">
+<thead>
+<tr><th rowspan="2">Month</th>{% for g in groups %}<th colspan="{{ g.n }}" class="grp">{{ g.label }}</th>{% endfor %}<th rowspan="2" class="num">Total</th><th rowspan="2" class="num">Δ CHF</th><th rowspan="2" class="num">Δ %</th></tr>
+<tr>{% for a in used %}<th class="num">{{ accs[a].name }}</th>{% endfor %}</tr>
+</thead>
+<tbody>
+{% for e in entries %}
+{% if e.kind == 'month' %}{% set r = e.r %}
+<tr><td>{{ r.month.strftime('%Y-%m') }}</td>
+{% for a in used %}{% set v = r['values'].get(a) %}
+<td class="num {{ 'est' if v and v[1] }}" {% if v %}title="{{ v[2] }}"{% endif %}>{{ v[0]|chf if v else '' }}</td>{% endfor %}
+<td class="num"><b>{{ r.total|chf }}</b></td>
+<td class="num {{ r.delta|sign }}">{{ r.delta|signed }}</td><td class="num {{ r.delta|sign }}">{{ r.delta_pct|pct }}</td></tr>
+{% else %}{% set y = e.y %}
+<tr class="year"><td colspan="{{ used|length + 1 }}">{{ y.year }} – value at {{ y.month.strftime('%b') }}</td>
+<td class="num"><b>{{ y.total|chf }}</b></td><td class="num {{ y.delta|sign }}">{{ y.delta|signed }}</td><td class="num {{ y.delta|sign }}">{{ y.pct|pct }}</td></tr>
+{% endif %}
+{% else %}<tr><td colspan="{{ used|length + 4 }}" class="muted">No history yet.</td></tr>{% endfor %}
+</tbody></table></div>
+<p class="muted">Lighter cells are estimated (interpolated or carried forward); hover for details.</p></section>
+{% endblock %}
