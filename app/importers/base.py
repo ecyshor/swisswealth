@@ -35,6 +35,8 @@ class ParsedTransaction:
     currency: str
     description: str
     balance_after: Decimal | None = None
+    kind: str = ""  # "flow" = external money movement (deposit > 0 / withdrawal < 0)
+    external_id: str | None = None  # provider transaction id, used for stable dedup
 
 
 @dataclass

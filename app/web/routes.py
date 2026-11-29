@@ -29,8 +29,9 @@ from app.models import (
     validate_shares,
 )
 from app.services import imports as imp_svc
-from app.services.monthly import rebuild_monthly, series
+from app.services.monthly import month_end, rebuild_monthly, series
 from app.services.networth import changes, current_totals, deltas, latest_actual
+from app.services.performance import flow_items, flows_by_month, performance, performance_periods, tracks_flows
 
 router = APIRouter()
 templates = Jinja2Templates(directory=str(Path(__file__).parent / "templates"))
@@ -164,8 +165,9 @@ def dashboard(request: Request, session: Session = Depends(get_session)):
     pillar = {"labels": [PILLARS.get(k, k) for k in pos], "values": [float(v) for v in pos.values()]}
     prov = {k: v for k, v in totals.by_provider.items() if v > 0}
     provider = {"labels": list(prov), "values": [float(v) for v in prov.values()]}
+    inv = performance(session, scope, date(date.today().year, 1, 1))["total"]
     return render(request, session, "dashboard.html", totals=totals, ch=ch, area=area, pillar=pillar,
-                  provider=provider, liquid={"labels": ["Liquid", "Locked"],
+                  provider=provider, inv=inv, liquid={"labels": ["Liquid", "Locked"],
                                              "values": [float(totals.liquid), float(totals.locked)]})
 
 
@@ -351,6 +353,38 @@ def _downsample(items: list, limit: int = MAX_POINTS) -> list:
     return [items[i] for i in idx]
 
 
+def _net_invested(session: Session, acc: Account, scope: int | None, share: Decimal, mvs: list,
+                  labels: list[str], values: list, daily: bool) -> tuple[list, list]:
+    """Stepped "net invested" series (first value + cumulative flows) and flow markers per chart label."""
+    if not mvs:
+        return [], []
+    base_month = mvs[0].month
+    base = Decimal(mvs[0].value_chf) * share
+    base_end = month_end(base_month)
+    flows = [(d, v) for d, v in flow_items(session, [acc.id], scope).get(acc.id, []) if d > base_end]
+    inv: list[float | None] = []
+    marks: list[dict | None] = [None] * len(labels)
+    for i, lab in enumerate(labels):
+        if values[i] is None:  # projection-only label
+            inv.append(None)
+            continue
+        cut = date.fromisoformat(lab) if daily else month_end(date.fromisoformat(lab + "-01"))
+        inv.append(float((base + sum((v for d, v in flows if d <= cut), Decimal(0))).quantize(Decimal("0.01"))))
+    real = [i for i, v in enumerate(values) if v is not None]
+    if real:
+        for d, v in flows:
+            key = d.isoformat() if daily else d.strftime("%Y-%m")
+            idx = next((i for i in real if labels[i] >= key), None) if daily else (
+                labels.index(key) if key in labels and values[labels.index(key)] is not None else None)
+            if idx is None:
+                continue
+            m = marks[idx] or {"amount": 0.0, "text": []}
+            m["amount"] += float(v)
+            m["text"].append(f"{d.isoformat()} {'+' if v > 0 else ''}{int(v):,}".replace(",", "'"))
+            marks[idx] = m
+    return inv, marks
+
+
 @router.get("/accounts/{account_id}", response_class=HTMLResponse)
 def account_page(account_id: int, request: Request, rng_q: str = Query("all", alias="range"),
                  daily: int = 0, snaps: str = "",
@@ -366,14 +400,18 @@ def account_page(account_id: int, request: Request, rng_q: str = Query("all", al
 
     mvs = session.execute(select(MonthlyValue).where(MonthlyValue.account_id == acc.id)
                           .order_by(MonthlyValue.month)).scalars().all()
+    tracked = tracks_flows(acc)
+    fm = flows_by_month(session, [acc.id], scope) if tracked else {}
     months: list[dict] = []
     prev: Decimal | None = None
     for m in mvs:
         v = (Decimal(m.value_chf) * share).quantize(q)
         d = None if prev is None else v - prev
         pct = None if not prev or d is None else d / prev * 100
+        fl = fm.get(m.month, Decimal(0)).quantize(q) if tracked else None
         months.append({"month": m.month, "value": v, "estimated": bool(m.estimated), "note": m.source_note,
-                       "delta": d, "pct": pct})
+                       "delta": d, "pct": pct, "flow": fl,
+                       "market": (d - fl) if tracked and d is not None else None})
         prev = v
     ch = deltas({m["month"]: m["value"] for m in months}, months[-1]["month"]) if months else None
 
@@ -421,6 +459,13 @@ def account_page(account_id: int, request: Request, rng_q: str = Query("all", al
              "projection": [pvals.get(k) for k in labels] if pvals else [], "daily": use_daily}
     bars = {"labels": [m["month"].strftime("%Y-%m") for m in shown],
             "values": [float(m["delta"]) if m["delta"] is not None else 0 for m in shown]}
+    perf = None
+    if tracked:
+        bars["flows"] = [float(m["flow"]) for m in shown]
+        bars["market"] = [float(m["market"]) if m["market"] is not None else 0 for m in shown]
+        chart["net_invested"], chart["flow_marks"] = _net_invested(
+            session, acc, scope, share, mvs, labels, values, use_daily)
+        perf = performance_periods(session, scope, account_ids=[acc.id])
 
     snap_total = session.execute(select(func.count()).select_from(Snapshot)
                                  .where(Snapshot.account_id == acc.id)).scalar_one()
@@ -433,7 +478,7 @@ def account_page(account_id: int, request: Request, rng_q: str = Query("all", al
                           .order_by(Transaction.date.desc(), Transaction.id.desc()).limit(50)).scalars().all()
     pmap = {p.id: p for p in session.execute(select(Person)).scalars()}
     return render(request, session, "account.html", acc=acc, share=share, ch=ch, latest=latest,
-                  latest_value=latest_value, months=list(reversed(shown)), acct_chart=chart, bars=bars, rng=rng,
+                  latest_value=latest_value, perf=perf, months=list(reversed(shown)), acct_chart=chart, bars=bars, rng=rng,
                   ranges=list(RANGES), daily=use_daily, dense=dense, snap_rows=snap_rows,
                   snap_total=snap_total, show_all=snaps == "all", txs=txs, pmap=pmap, today=date.today())
 
@@ -550,13 +595,13 @@ def person_ibkr(person_id: int, token: str = Form(""), query_id: str = Form(""),
 
 
 @router.post("/settings/persons/{person_id}/fetch")
-def person_fetch(person_id: int):
+def person_fetch(person_id: int, years: int | None = Query(None)):
     try:
         mod = importlib.import_module("app.services.ibkr_sync")
     except ImportError:
         return go("/settings", "IBKR sync is not installed")
     try:
-        res = mod.sync_person(person_id)
+        res = mod.sync_person(person_id, years=max(1, min(years, 10)) if years else None)
     except Exception as e:
         return go("/settings", f"IBKR fetch failed: {e}")
     return go("/settings", f"IBKR fetch done: {res}" if res else "IBKR fetch done")
@@ -647,11 +692,22 @@ def api_summary(person_id: int | None = None, session: Session = Depends(get_ses
     t = current_totals(session, person_id)
     ch = changes(session, person_id)
     people = session.execute(select(Person).order_by(Person.id)).scalars().all()
+    inv = performance_periods(session, person_id)
+
+    def inv_out(p) -> dict:
+        t = p["total"]
+        return {
+            "value_change": _r2(t.value_change) if t else None, "net_deposits": _r2(t.net_flows) if t else None,
+            "market_gain": _r2(t.gain) if t else None,
+            "market_gain_pct": _r2(t.gain_pct) if t and t.gain_pct is not None else None,
+        }
+
     return {
         "as_of": date.today().isoformat(), "currency": "CHF",
         "net_worth": _r2(t.total), "assets": _r2(t.assets), "liabilities": _r2(t.liabilities),
         "liquid": _r2(t.liquid), "locked": _r2(t.locked),
         **{f"change_{k}": (_r2(ch[k]["chf"]) if ch[k] else None) for k in ("1m", "ytd", "1y")},
+        "investments": {"ytd": inv_out(inv["ytd"]), "1y": inv_out(inv["1y"])},
         "by_pillar": {k: _r2(v) for k, v in t.by_pillar.items()},
         "by_provider": {k: _r2(v) for k, v in t.by_provider.items()},
         "persons": [{"id": p.id, "name": p.name, "net_worth": _r2(current_totals(session, p.id).total)}

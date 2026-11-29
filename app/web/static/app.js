@@ -49,6 +49,18 @@
         sets.push({ label: "Projection", data: d.projection, borderColor: "#d97706", borderDash: [4, 4], fill: false,
           pointRadius: 3, borderWidth: 1.5, spanGaps: true });
       }
+      var marks = d.flow_marks || [];
+      if (d.net_invested && d.net_invested.length) {
+        var markAt = function (i) { return marks[i] || null; };
+        var markColor = function (c) { var m = markAt(c.dataIndex); return m && m.amount < 0 ? "#dc2626" : "#16a34a"; };
+        sets.push({ label: "Net invested", data: d.net_invested, borderColor: "#6b7280", backgroundColor: "#6b7280",
+          fill: false, stepped: true, borderWidth: 1.5, spanGaps: false,
+          pointRadius: function (c) { return markAt(c.dataIndex) ? 6 : 0; },
+          pointHoverRadius: function (c) { return markAt(c.dataIndex) ? 8 : 3; },
+          pointStyle: "triangle",
+          pointRotation: function (c) { var m = markAt(c.dataIndex); return m && m.amount < 0 ? 180 : 0; },
+          pointBackgroundColor: markColor, pointBorderColor: markColor });
+      }
       cfg = { type: "line", data: { labels: d.labels, datasets: sets },
         options: { responsive: true, maintainAspectRatio: false, interaction: { mode: "index", intersect: false },
           scales: { x: { ticks: Object.assign({ maxTicksLimit: 10 }, tick), grid: grid },
@@ -56,10 +68,22 @@
           plugins: { legend: { display: sets.length > 1, labels: { color: tick.color } },
             tooltip: { callbacks: { label: tooltipNum.callbacks.label,
               afterLabel: function (c) {
+                if (c.dataset.label === "Net invested") {
+                  var m = marks[c.dataIndex];
+                  return m ? m.text.map(function (t) { return (m.amount < 0 ? "Withdrawal " : "Deposit ") + t; }) : "";
+                }
                 if (c.datasetIndex !== 0) return "";
                 var note = (d.notes || [])[c.dataIndex];
                 return (estAt(c.dataIndex) ? "estimated" : "") + (note ? (estAt(c.dataIndex) ? ": " : "") + note : "");
               } } } } } };
+    } else if (kind === "delta" && d.flows) {
+      cfg = { type: "bar", data: { labels: d.labels, datasets: [
+        { label: "Deposits", data: d.flows, backgroundColor: "#2563eb", stack: "s" },
+        { label: "Market gain", data: d.market, backgroundColor: d.market.map(function (v) { return v >= 0 ? "#16a34a" : "#dc2626"; }), stack: "s" }] },
+        options: { responsive: true, maintainAspectRatio: false,
+          scales: { x: { stacked: true, ticks: Object.assign({ maxTicksLimit: 12 }, tick), grid: grid },
+            y: { stacked: true, ticks: Object.assign({ callback: fmt }, tick), grid: grid } },
+          plugins: { legend: { labels: { color: tick.color } }, tooltip: tooltipNum } } };
     } else if (kind === "delta") {
       cfg = { type: "bar", data: { labels: d.labels, datasets: [{ label: "Δ CHF", data: d.values,
         backgroundColor: d.values.map(function (v) { return v >= 0 ? "#16a34a" : "#dc2626"; }) }] },

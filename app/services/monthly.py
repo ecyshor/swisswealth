@@ -66,7 +66,9 @@ def _compute(
     )
     txs = list(
         session.execute(
-            select(Transaction).where(Transaction.account_id == account.id).order_by(Transaction.date, Transaction.id)
+            select(Transaction)
+            .where(Transaction.account_id == account.id, Transaction.kind != "flow")  # flows never drive the series
+            .order_by(Transaction.date, Transaction.id)
         ).scalars()
     )
     if not snaps and not txs:

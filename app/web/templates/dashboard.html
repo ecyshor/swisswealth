@@ -16,6 +16,16 @@
   </div>
 </section>
 
+{% if inv %}
+<section class="card"><h2>Investments (IBKR) YTD</h2>
+  <div class="deltas">
+    <div class="delta"><span class="label">Market gain</span><span class="{{ inv.gain|sign }}">{{ inv.gain|signed }} <small>{{ inv.gain_pct|pct }}</small></span></div>
+    <div class="delta"><span class="label">Net deposits</span><span class="{{ inv.net_flows|sign }}">{{ inv.net_flows|signed }}</span></div>
+    <div class="delta"><span class="label">Value change</span><span class="{{ inv.value_change|sign }}">{{ inv.value_change|signed }}</span></div>
+  </div>
+  <p class="muted">Value change excluding deposits and withdrawals, CHF.</p></section>
+{% endif %}
+
 {% if area.labels %}
 <section class="card"><h2>History</h2>{{ chart('c-area', 'area', area) }}</section>
 {% else %}

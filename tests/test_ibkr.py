@@ -18,7 +18,8 @@ from tests.conftest import add_person
 D = Decimal
 
 
-def flex_xml(acc="U0000001", base="CHF", to_date="20240105", totals=None, extra_acc: str | None = None) -> bytes:
+def flex_xml(acc="U0000001", base="CHF", to_date="20240105", totals=None, extra_acc: str | None = None,
+             cash: str = "") -> bytes:
     totals = totals or [("20231229", "1000.5"), ("20240102", "1100"), ("20240103", "1200.25"),
                         ("20240104", "1150"), ("20240105", "1300")]
 
@@ -36,6 +37,7 @@ def flex_xml(acc="U0000001", base="CHF", to_date="20240105", totals=None, extra_
 <OpenPosition accountId="{a}" currency="EUR" symbol="XYZ" description="XYZ AG" isin="DE0000000002" reportDate="{to_date}" position="5" positionValue="200" levelOfDetail="SUMMARY" />
 <OpenPosition accountId="{a}" currency="USD" symbol="ABC" description="ABC INC" isin="US0000000001" reportDate="{to_date}" position="10" positionValue="1000" levelOfDetail="DETAIL" />
 </OpenPositions>
+{f"<CashTransactions>{cash}</CashTransactions>" if cash else ""}
 <ConversionRates>
 <ConversionRate reportDate="20240104" fromCurrency="USD" toCurrency="CHF" rate="0.9" />
 <ConversionRate reportDate="20240105" fromCurrency="USD" toCurrency="CHF" rate="0.91" />

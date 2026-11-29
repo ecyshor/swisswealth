@@ -22,6 +22,18 @@
   </div>
 </section>
 
+{% if perf and perf.all.total %}
+<section class="card"><h2>Performance <small class="muted">deposits vs market gain, CHF</small></h2>
+<div class="scroll"><table>
+<thead><tr><th>Period</th><th class="num">Value change</th><th class="num">of which deposits</th><th class="num">Market gain</th><th class="num">Market gain %</th></tr></thead><tbody>
+{% for key, label in [('ytd', 'YTD'), ('1y', '1 year'), ('all', 'All')] %}{% set t = perf[key].total %}
+<tr><td>{{ label }}</td>{% if t %}<td class="num {{ t.value_change|sign }}">{{ t.value_change|signed }}</td>
+<td class="num {{ t.net_flows|sign }}">{{ t.net_flows|signed }}</td>
+<td class="num {{ t.gain|sign }}">{{ t.gain|signed }}</td><td class="num {{ t.gain|sign }}">{{ t.gain_pct|pct }}</td>{% else %}<td class="muted" colspan="4">–</td>{% endif %}</tr>
+{% endfor %}</tbody></table></div>
+<p class="muted">Market gain = value change minus net deposits and withdrawals; the percentage is time-weighted for the timing of deposits (Modified Dietz).</p></section>
+{% endif %}
+
 <div class="toolbar">
   <div class="seg">{% for r in ranges %}<a href="{{ here }}?range={{ r }}{{ '&daily=1' if daily }}" class="{{ 'active' if r == rng }}">{{ r|upper if r != 'all' else 'All' }}</a>{% endfor %}</div>
   {% if dense or daily %}
@@ -31,6 +43,7 @@
 
 {% if acct_chart.labels %}
 <section class="card"><h2>Value (CHF){% if daily %} <small class="muted">daily snapshots</small>{% endif %}</h2>{{ chart('c-acct', 'account', acct_chart) }}
+  {% if bars.flows %}<p class="muted">The stepped line is net invested (first value plus deposits less withdrawals); the gap to the value is the cumulative gain. Triangles mark deposits (up) and withdrawals (down).</p>{% endif %}
   <p class="muted">Dashed, lighter segments are estimated months (interpolated or carried forward); hover for the source.{% if acct_chart.projection %} The dashed line is a projection.{% endif %}</p></section>
 {% if bars.labels %}
 <section class="card"><h2>Month-over-month change (CHF)</h2>{{ chart('c-acct-delta', 'delta', bars) }}</section>
@@ -40,13 +53,14 @@
 {% endif %}
 
 <section class="card"><h2>Months</h2><div class="scroll"><table>
-<thead><tr><th>Month</th><th class="num">Value CHF</th><th class="num">Δ CHF</th><th class="num">Δ %</th><th>Estimated</th><th>Source</th></tr></thead>
+<thead><tr><th>Month</th><th class="num">Value CHF</th><th class="num">Δ CHF</th><th class="num">Δ %</th>{% if bars.flows %}<th class="num">Deposits</th><th class="num">Market gain</th>{% endif %}<th>Estimated</th><th>Source</th></tr></thead>
 <tbody>
 {% for m in months %}
 <tr><td>{{ m.month.strftime('%Y-%m') }}</td><td class="num {{ 'est' if m.estimated }}">{{ m.value|chf }}</td>
 <td class="num {{ m.delta|sign }}">{{ m.delta|signed }}</td><td class="num {{ m.delta|sign }}">{{ m.pct|pct }}</td>
+{% if bars.flows %}<td class="num {{ m.flow|sign }}">{{ m.flow|signed if m.flow else '–' }}</td><td class="num {{ m.market|sign }}">{{ m.market|signed }}</td>{% endif %}
 <td>{% if m.estimated %}<span class="badge warn">estimated</span>{% endif %}</td><td class="muted">{{ m.note }}</td></tr>
-{% else %}<tr><td colspan="6" class="muted">No months.</td></tr>{% endfor %}
+{% else %}<tr><td colspan="8" class="muted">No months.</td></tr>{% endfor %}
 </tbody></table></div></section>
 
 <section class="card"><h2>Snapshots ({{ snap_total }})</h2>
@@ -69,7 +83,7 @@
 {% if txs %}
 <section class="card"><h2>Transactions <small class="muted">last {{ txs|length }}</small></h2><div class="scroll"><table>
 <thead><tr><th>Date</th><th>Description</th><th class="num">Amount</th><th class="num">Balance after</th></tr></thead><tbody>
-{% for t in txs %}<tr><td>{{ t.date }}</td><td>{{ t.description }}</td><td class="num {{ t.amount|sign }}">{{ t.amount|signed }} {{ t.currency }}</td>
+{% for t in txs %}<tr><td>{{ t.date }}</td><td>{% if t.kind == 'flow' %}<span class="badge {{ 'ok' if t.amount > 0 else 'warn' }}">{{ 'Deposit' if t.amount > 0 else 'Withdrawal' }}</span> {% endif %}{{ t.description }}</td><td class="num {{ t.amount|sign }}">{{ t.amount|signed }} {{ t.currency }}</td>
 <td class="num">{{ t.balance_after|chf if t.balance_after is not none else '–' }}</td></tr>{% endfor %}
 </tbody></table></div></section>
 {% endif %}

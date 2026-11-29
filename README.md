@@ -141,6 +141,8 @@ Where to get the files:
    - Equity Summary in Base
    - Open Positions (summary)
    - Conversion Rates
+   - **Cash Transactions** (needed for deposits and withdrawals; recommended)
+   - **Change in NAV** (recommended)
    - Cash Report (optional)
 
    Format **XML**, period **Last 365 calendar days**.
@@ -150,8 +152,19 @@ Where to get the files:
 
 The app then fetches the statement daily at 07:00 Europe/Zurich. **Fetch IBKR now** runs it on demand.
 
-IBKR limits a Flex statement to 365 days. For older history, run the query in the Client Portal
-for each past year (custom date range) and upload the XML files on the Import page.
+IBKR limits a Flex statement to 365 days. For older history, click **Fetch IBKR history (6 years)**
+in Settings: it fetches consecutive 365-day windows back from today (pausing between requests and
+backing off when IBKR throttles) until six years are covered or IBKR has no statement left. It can take
+a minute and is safe to repeat. Alternatively, run the query in the Client Portal for each past year
+(custom date range) and upload the XML files on the Import page.
+
+**Deposits and market gain.** Deposits and withdrawals (the `Deposits/Withdrawals` cash transactions)
+are stored separately from the NAV series. The IBKR account page then shows, for YTD, 1 year and
+all time, how much of the value change is deposits and how much is market gain (value change minus net
+deposits, with a time-weighted percentage). The value chart gets a "net invested" line with deposit
+markers, the monthly bars and table are split into deposits and market gain, and the dashboard and
+`/api/summary` (`investments`) report the YTD and 1-year market gain. Dividends, taxes, interest and fees
+count as part of the investment result. Re-import or fetch history once after upgrading to get past deposits.
 
 ### Configuration
 
