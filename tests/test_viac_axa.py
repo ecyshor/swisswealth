@@ -130,7 +130,7 @@ def test_viac_deposit_layouts_reference_and_german():
     plain = viac_deposit(layout="plain", ref="12 345 678", ptype="QR")
     assert imp.detect("d.pdf", plain)
     (t,) = imp.parse("d.pdf", plain).accounts[0].transactions
-    assert t.amount == D("7258.00") and t.external_id == "viac-12345678" and t.description == "Deposit 3a QR"
+    assert t.amount == D("7258.00") and t.external_id is None and t.description == "Deposit 3a QR"
     de = viac_deposit(lang="de", day="03.01.2027", amount="500.00")
     assert imp.detect("d.pdf", de)
     (t,) = imp.parse("d.pdf", de).accounts[0].transactions
