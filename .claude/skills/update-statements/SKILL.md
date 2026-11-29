@@ -62,6 +62,11 @@ steps below no longer match, find the equivalent page, and stop and ask after 2â
   - Selecting several documents downloads them as one zip, which is fine.
   - Statements older than about two years must be ordered for a fee: skip them and tell the user.
 - **VIAC:** in the web app's Documents page:
+  - VIAC files scheduled reportings only at fixed dates (half-yearly or yearly), so the newest
+    one can be months old. To get a current value, click **Create reporting**, pick today as the
+    target date and create it. It is free and appears in the list as "Manual reporting" after a
+    minute or two (reload the page). Do this once per login; it covers all of that person's 3a
+    portfolios.
   - Filter for reportings dated after `last_snapshot` and download them. Selecting all and
     downloading as a zip works.
   - Tax certificates and deposit confirmations hold no balance; the importer skips them, so they
