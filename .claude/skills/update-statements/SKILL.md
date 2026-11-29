@@ -1,6 +1,6 @@
 ---
 name: update-statements
-description: Download the latest statements from the providers configured in a running swisswealth instance (IBKR, PostFinance, VIAC, AXA) with Claude in Chrome and import them through the swisswealth API. Use when asked to update, refresh or sync swisswealth, net worth, or "the wealth tracker" with new statements.
+description: Download the latest statements from the providers configured in a running swisswealth instance (IBKR, PostFinance, VIAC, AXA, Swiss Life) with Claude in Chrome and import them through the swisswealth API. Use when asked to update, refresh or sync swisswealth, net worth, or "the wealth tracker" with new statements.
 ---
 
 # Update swisswealth with new statements
@@ -75,6 +75,10 @@ steps below no longer match, find the equivalent page, and stop and ask after 2â
 - **AXA (BVG pension fund, myAXA):** under documents, download the pension fund certificates dated
   after `last_snapshot`. Chrome may block repeated downloads from the site; ask the user to allow
   multiple downloads, then remove byte-identical ` (1)` duplicates.
+- **Swiss Life (BVG pension fund):** customer portal swisslife.ch/de/kundenportal.html, then Dokumente;
+  download the certificates (Vorsorgeausweis) dated after `last_snapshot` with the download icon in each row.
+  "Couvert" rows have their own download button and give a bundle PDF; that is fine, all certificates in it
+  are read. Put them in the `swisslife` subdirectory.
 
 Move each file from the Downloads folder into the provider subdirectory of your temp directory.
 

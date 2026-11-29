@@ -10,8 +10,8 @@ Interactive Brokers sync, made with a read-only Flex token you create yourself.
 
 ## What it offers
 
-- **One view across providers.** Interactive Brokers, PostFinance, VIAC (pillar 3a) and AXA
-  (pillar 2 / BVG pension fund) are imported automatically. Any other account can use the generic
+- **One view across providers.** Interactive Brokers, PostFinance, VIAC (pillar 3a), AXA and
+  Swiss Life (pillar 2 / BVG pension funds) are imported automatically. Any other account can use the generic
   CSV import or manual snapshots.
 - **Swiss pillars.** Each account is tagged as free assets, pillar 3a, pillar 2, vested benefits or
   liability. The dashboard splits net worth by pillar, by provider and into liquid vs. locked.
@@ -27,6 +27,7 @@ Interactive Brokers sync, made with a read-only Flex token you create yourself.
   - **PostFinance:** the opening and closing balance of each statement, plus every booking.
   - **VIAC:** every half-yearly reporting.
   - **AXA:** current and prior-year retirement savings.
+  - **Swiss Life:** retirement savings at each date a certificate lists.
 
   Uploading a few years of statements therefore gives you a few years of history immediately.
 - **Estimated months are visible.** A month with no statement value is estimated:
@@ -58,6 +59,7 @@ Interactive Brokers sync, made with a read-only Flex token you create yourself.
 | PostFinance | Monthly account statement PDFs (`REP_P_…`), yearly interest statements (`TAX_P_…`), e-finance CSV export, camt.053 XML | Opening and closing balances, every booking, year-end balances |
 | VIAC | Portfolio reporting PDFs (half-yearly / yearly) | Value per 3a portfolio at each reporting date, positions |
 | AXA (BVG) | Pension fund certificate PDF (*Vorsorgeausweis*), English or German | Retirement savings at the certificate date and the prior year-end, projected retirement capital |
+| Swiss Life (BVG) | Pension certificate PDF (*Vorsorgeausweis*, German), including "Couvert" bundles | Retirement savings at the dates listed on the certificate, projected retirement capital |
 | Any bank (ISO 20022) | camt.053 XML | Closing balances and bookings |
 | Anything else | CSV with columns `date,account,value,currency`, or manual snapshots in the UI | Values at the dates you provide |
 
@@ -133,6 +135,8 @@ Where to get the files:
 - **VIAC:** in the web app, go to Documents, filter for reportings and download them, and the deposit
   confirmations as well (a zip of the selection works).
 - **AXA:** download the pension fund certificates from the myAXA portal.
+- **Swiss Life:** download the BVG certificates from the Swiss Life customer portal (Dokumente →
+  Vorsorgeausweis). "Couvert" entries download as bundles, which is fine.
 - **Interactive Brokers:** see below.
 
 ### 4. Interactive Brokers (optional, automatic)
@@ -257,7 +261,7 @@ DATA_DIR=./data uvicorn app.main:create_app --factory --reload --port 8080
 Without a local Python, run the same commands in a container: `scripts/dev.sh "pytest -q && ruff check ."`.
 
 The committed test fixtures are synthetic. To also run the parsers over your own documents, put them
-in `<dir>/<provider>/` (`ibkr`, `postfinance`, `viac`, `axa`) and set `SWISSWEALTH_SAMPLES=<dir>`.
+in `<dir>/<provider>/` (`ibkr`, `postfinance`, `viac`, `axa`, `swisslife`) and set `SWISSWEALTH_SAMPLES=<dir>`.
 Those tests are skipped when the variable is unset. Keep real statements out of the repository.
 
 ### Architecture

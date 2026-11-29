@@ -38,7 +38,7 @@ templates = Jinja2Templates(directory=str(Path(__file__).parent / "templates"))
 
 PILLARS = {"free": "Free assets", "3a": "Pillar 3a", "2": "Pillar 2 (BVG)", "vested": "Vested benefits",
            "liability": "Liability"}
-PROVIDERS = ["ibkr", "viac", "postfinance", "neon", "axa", "other"]
+PROVIDERS = ["ibkr", "viac", "postfinance", "neon", "axa", "swisslife", "other"]
 PALETTE = ["#2563eb", "#16a34a", "#d97706", "#9333ea", "#dc2626", "#0891b2", "#be185d", "#65a30d"]
 
 

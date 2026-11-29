@@ -34,7 +34,7 @@ class Person(Base):
 class Account(Base):
     __tablename__ = "account"
     id: Mapped[int] = mapped_column(Integer, primary_key=True)
-    provider: Mapped[str] = mapped_column(String(30), default="other")  # ibkr|viac|postfinance|neon|axa|other
+    provider: Mapped[str] = mapped_column(String(30), default="other")  # ibkr|viac|postfinance|neon|axa|swisslife|other
     name: Mapped[str] = mapped_column(String(200))
     currency: Mapped[str] = mapped_column(String(3), default="CHF")
     pillar: Mapped[str] = mapped_column(String(10), default="free")  # free|3a|2|vested|liability (negative values)
