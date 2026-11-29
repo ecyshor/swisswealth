@@ -333,11 +333,11 @@ def import_page(request: Request, session: Session = Depends(get_session)):
 
 
 @router.post("/import/upload", response_class=HTMLResponse)
-async def import_upload(request: Request, files: list[UploadFile] = File(...),
+def import_upload(request: Request, files: list[UploadFile] = File(...),
                         session: Session = Depends(get_session)):
     previews = []
     for f in files:
-        data = await f.read()
+        data = f.file.read()  # sync handler: parsing (OCR) runs in the threadpool, not on the event loop
         if not data:
             continue
         try:
@@ -475,7 +475,7 @@ def api_accounts(session: Session = Depends(get_session)):
 
 
 @router.post("/api/import")
-async def api_import(files: list[UploadFile] = File(...), person_id: int | None = Form(None),
+def api_import(files: list[UploadFile] = File(...), person_id: int | None = Form(None),
                      session: Session = Depends(get_session)):
     """Upload and confirm in one step. Accounts matching an existing one (provider + external ref) are merged
     into it; unknown accounts are created owned 100% by `person_id`, or left in preview if none is given."""
@@ -483,7 +483,7 @@ async def api_import(files: list[UploadFile] = File(...), person_id: int | None 
         return Response('{"detail": "unknown person_id"}', status_code=400, media_type="application/json")
     results = []
     for f in files:
-        data = await f.read()
+        data = f.file.read()  # sync handler: parsing (OCR) runs in the threadpool, not on the event loop
         if not data:
             continue
         try:
