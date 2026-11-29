@@ -161,6 +161,27 @@ for each past year (custom date range) and upload the XML files on the Import pa
 There is no login. Run it on a trusted network, or put it behind a reverse proxy that handles
 authentication.
 
+## API and agent skill
+
+Two JSON endpoints support scripts and agents:
+
+- `GET /api/accounts`: every account with its provider, external reference and the date of its newest value.
+- `POST /api/import`: multipart `files` (zips allowed), plus an optional `person_id`. It imports and confirms
+  in one step:
+  - Accounts that already exist are merged.
+  - Unknown accounts are created for `person_id`, or left for review on the Import page if no
+    `person_id` is given.
+  - Each file gets a status: `imported`, `duplicate`, `needs_review`, `no_accounts` or `failed`.
+
+```bash
+curl -F files=@statement.pdf -F files=@reportings.zip http://127.0.0.1:8080/api/import
+```
+
+`.claude/skills/update-statements/` is a Claude Code skill that uses these endpoints. It checks
+which accounts need newer data, downloads the missing statements from each provider in your Chrome
+(Claude in Chrome; you sign in yourself), and imports them. Ask Claude Code, run from this
+repository, to "update swisswealth".
+
 ## Limitations
 
 - **neon:** there is no importer yet. Use manual snapshots or the generic CSV import.
