@@ -29,8 +29,7 @@ The goal is to bring every configured account up to date. You:
 
 ## 1. Find the app and what it already has
 
-- **App URL:** the base URL is `$SWISSWEALTH_URL`. If that is unset, ask the user; on the author's
-  network it is `http://swisswealth.lan`.
+- **App URL:** the base URL is `$SWISSWEALTH_URL`. If that is unset, ask the user for it.
 - **Accounts:** run
 
   ```bash
