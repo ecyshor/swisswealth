@@ -168,12 +168,11 @@ class ViacDepositPdfImporter:
             msg = (f"VIAC deposit confirmation: CHF {amount} on {day}: portfolio number not found, nothing imported "
                    "(the next reporting carries the value)")
             return ImportResult(provider=PROVIDER, accounts=[], warnings=[msg])
-        ref = re.search(r"(?:Reference number|Referenznummer)[ \t]*:?[ \t]*([\d ]*\d)", text)
         kind = re.search(r"(?:Payment type|Incoming payment from|Zahlungsart)[ \t]*:[ \t]*(?:Deposit[ \t]+)?(\w+)", text)
         desc = "Deposit 3a" + (f" {kind.group(1)}" if kind else "")
         tx = ParsedTransaction(
-            date=day, amount=amount, currency="CHF", description=desc, kind="flow",
-            external_id=("viac-" + ref.group(1).replace(" ", "")) if ref else None)
+            date=day, amount=amount, currency="CHF", description=desc, kind="flow")
+        # no external_id: the reference number is a fixed per-portfolio payment reference, not per deposit
         acc = ParsedAccount(
             provider=PROVIDER, external_ref=pf.group(1), name=f"VIAC {pf.group(1)}", currency="CHF", pillar="3a",
             liquid=False, snapshots=[], transactions=[tx])

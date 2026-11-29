@@ -1,6 +1,8 @@
 from __future__ import annotations
 
 from collections.abc import Iterator
+from datetime import date
+from decimal import Decimal
 
 from sqlalchemy import create_engine, event, inspect, text
 from sqlalchemy.engine import Engine
@@ -49,6 +51,23 @@ def migrate(engine: Engine) -> None:
         if "kind" not in cols:
             with engine.begin() as conn:
                 conn.execute(text('ALTER TABLE "transaction" ADD COLUMN kind VARCHAR(16) NOT NULL DEFAULT \'\''))
+        _rekey_viac_flows(engine)
+
+
+def _rekey_viac_flows(engine: Engine) -> None:
+    """VIAC deposits were first keyed by their reference number, which is per portfolio, not per deposit."""
+    from app.importers.base import ParsedTransaction
+    from app.services.imports import dedup_keys
+
+    q = text('SELECT t.id, t.account_id, t.date, t.amount, t.description, t.dedup_key FROM "transaction" t '
+             "JOIN account a ON a.id = t.account_id WHERE t.kind = 'flow' AND a.provider = 'viac'")
+    with engine.begin() as conn:
+        for tid, acc, day, amount, desc, key in conn.execute(q).all():
+            day = date.fromisoformat(str(day))
+            pt = ParsedTransaction(date=day, amount=Decimal(str(amount)), currency="CHF", description=desc, kind="flow")
+            new = dedup_keys(acc, [pt])[0]
+            if new != key:
+                conn.execute(text('UPDATE "transaction" SET dedup_key = :k WHERE id = :i'), {"k": new, "i": tid})
 
 
 def get_engine() -> Engine:

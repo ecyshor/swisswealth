@@ -38,7 +38,7 @@ def test_deposit_maps_to_existing_account_and_dedups(viac, session):
     r = _post(c, "d1.pdf", data)
     assert r["status"] == "imported" and r["stats"]["tx_new"] == 1
     assert _post(c, "d1.pdf", data)["status"] == "duplicate"
-    # a different file for the same deposit (same reference)
+    # a different file for the same deposit
     r2 = _post(c, "d2.pdf", viac_deposit(pf=PF, ref="112233", layout="plain"))
     assert r2["status"] == "imported" and r2["stats"].get("tx_new", 0) == 0 and r2["stats"]["tx_duplicate"] == 1
     session.expire_all()
@@ -117,3 +117,29 @@ def test_pages_with_viac_flows(session):
         assert "Performance" in html and "net_invested" in html and "Deposits" in html
         assert "Investments" in c.get("/").text and "VIAC" in c.get("/").text
         assert c.get("/api/summary").json()["investments"]["1y"]["net_deposits"] is not None
+
+
+def test_deposits_sharing_the_portfolio_reference_are_distinct(viac, session):
+    """The reference number is per portfolio (QR/BESR), so it must not dedup different deposits."""
+    c, _, _ = viac
+    assert _post(c, "a.pdf", viac_deposit(pf=PF, ref="11 22 33", day="01.12.2023"))["stats"]["tx_new"] == 1
+    assert _post(c, "b.pdf", viac_deposit(pf=PF, ref="11 22 33", day="04.11.2024"))["stats"]["tx_new"] == 1
+    assert session.query(Transaction).count() == 2
+
+
+def test_migrate_rekeys_reference_keyed_viac_flows(viac, session):
+    import hashlib
+
+    from app import db
+
+    c, acc, _ = viac
+    _post(c, "a.pdf", viac_deposit(pf=PF, day="01.12.2023"))
+    old = hashlib.sha1(f"{acc.id}|flow|viac-112233".encode()).hexdigest()
+    session.query(Transaction).update({Transaction.dedup_key: old})
+    session.commit()
+    db.migrate(session.get_bind())
+    session.expire_all()
+    assert session.query(Transaction).one().dedup_key != old
+    # the original file's deposit now dedups against the re-keyed row, a new deposit still imports
+    assert _post(c, "a2.pdf", viac_deposit(pf=PF, day="01.12.2023", layout="plain"))["stats"].get("tx_new", 0) == 0
+    assert _post(c, "b.pdf", viac_deposit(pf=PF, day="04.11.2024"))["stats"]["tx_new"] == 1
