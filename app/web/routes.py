@@ -607,6 +607,12 @@ def person_fetch(person_id: int, years: int | None = Query(None)):
     return go("/settings", f"IBKR fetch done: {res}" if res else "IBKR fetch done")
 
 
+@router.post("/settings/reparse")
+def settings_reparse(session: Session = Depends(get_session)):
+    res = imp_svc.reparse_imports(session)
+    return go("/settings", f"Re-parse done: {imp_svc.format_reparse(res)}")
+
+
 @router.get("/export/snapshots.csv")
 def export_snapshots(session: Session = Depends(get_session)):
     buf = io.StringIO()
@@ -678,6 +684,12 @@ def api_import(files: list[UploadFile] = File(...), person_id: int | None = Form
                     row.update(status="failed", error=str(e))
             results.append(row)
     return {"results": results}
+
+
+@router.post("/api/reparse")
+def api_reparse(provider: str | None = None, session: Session = Depends(get_session)):
+    """Re-read all stored confirmed uploads with the current importers and merge them again (idempotent)."""
+    return imp_svc.reparse_imports(session, provider or None)
 
 
 def _r2(v) -> float:

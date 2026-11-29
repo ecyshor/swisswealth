@@ -11,7 +11,7 @@ from sqlalchemy import create_engine, inspect, select, text
 from app import crypto, db
 from app.importers.ibkr import IbkrFlexImporter
 from app.main import create_app
-from app.models import Account, MonthlyValue, Transaction
+from app.models import Account, Import, MonthlyValue, Transaction
 from app.services import ibkr_client, ibkr_sync
 from app.services import imports as svc
 from app.services.monthly import rebuild_monthly
@@ -178,10 +178,31 @@ def test_history_backfill_stops_without_statement(session, monkeypatch):
     sleeps: list[float] = []
     msg = ibkr_sync.sync_person(p.id, years=6, sleep=sleeps.append)
     assert msg.startswith("3 window(s) fetched") and "tx_new=3" in msg
-    assert len(calls) == 4
+    assert "stopped: IBKR: no statement for" in msg and "(code 1003: " in msg
+    assert len(calls) == 5  # stops only after two consecutive misses
     assert all((td - fd).days == 364 for fd, td in calls[:3])
     assert calls[1][1] == calls[0][0] - timedelta(days=1)
-    assert len(sleeps) == 3
+    assert len(sleeps) == 4
+
+
+def test_history_backfill_stop_reasons(session, monkeypatch):
+    p = _setup_token(session)
+
+    # covered N years
+    monkeypatch.setattr(ibkr_client, "fetch_statement", lambda *a, **k: flex_xml())
+    assert ibkr_sync.sync_person(p.id, years=2, sleep=lambda s: None).endswith("stopped: covered 2 year(s)")
+
+    # two empty windows in a row
+    empty = b'<FlexQueryResponse queryName="x" type="AF"><FlexStatements count="1"><FlexStatement accountId="U0000001" fromDate="20240101" toDate="20240105" /></FlexStatements></FlexQueryResponse>'
+    monkeypatch.setattr(ibkr_client, "fetch_statement", lambda *a, **k: empty)
+    msg = ibkr_sync.sync_person(p.id, years=6, sleep=lambda s: None)
+    assert msg.startswith("0 window(s) fetched") and "stopped: empty statement for " in msg
+
+    # a single empty window in the middle does not stop the walk
+    seq = iter([flex_xml(), empty, flex_xml(totals=[("20220101", "5")]), empty, empty])
+    monkeypatch.setattr(ibkr_client, "fetch_statement", lambda *a, **k: next(seq))
+    msg = ibkr_sync.sync_person(p.id, years=6, sleep=lambda s: None)
+    assert msg.startswith("2 window(s) fetched") and "stopped: empty statement for " in msg
 
 
 def test_history_backfill_retries_throttling(session, monkeypatch):
@@ -257,3 +278,60 @@ def test_fetch_route_passes_years(session, monkeypatch):
         r = c.post(f"/settings/persons/{p.id}/fetch?years=6", follow_redirects=False)
         assert r.status_code in (302, 303) and got == {"pid": p.id, "years": 6}
         assert "history" in c.get("/settings").text.lower()
+
+
+# ---------------------------------------------------------------- re-parse stored imports
+
+
+def test_reparse_restores_flows_and_is_idempotent(session):
+    p = _setup_token(session)
+    data = flex_xml(cash=CASH)
+    ibkr_sync._import_statement(session, p.id, data)
+    assert session.execute(select(Transaction)).scalars().all()
+    # simulate a file imported before flow transactions were parsed
+    for t in session.execute(select(Transaction)).scalars().all():
+        session.delete(t)
+    session.commit()
+    assert not session.execute(select(Transaction)).scalars().all()
+
+    res = svc.reparse_imports(session)
+    assert res["files"] == 1 and res["missing"] == 0 and res["failed"] == 0
+    assert res["merged"]["tx_new"] == 3
+    assert len(session.execute(select(Transaction).where(Transaction.kind == "flow")).scalars().all()) == 3
+    assert len(session.execute(select(Account)).scalars().all()) == 1
+
+    again = svc.reparse_imports(session, provider="ibkr")
+    assert again["merged"].get("tx_new", 0) == 0 and again["merged"].get("snap_new", 0) == 0
+    assert again["merged"]["tx_duplicate"] == 3
+    assert svc.reparse_imports(session, provider="viac")["files"] == 0
+
+
+def test_reparse_unknown_account_skipped_and_missing_file(session):
+    p = _setup_token(session)
+    ibkr_sync._import_statement(session, p.id, flex_xml(cash=CASH))
+    acc = session.execute(select(Account)).scalar_one()
+    acc.external_ref = "OTHER"
+    session.commit()
+    res = svc.reparse_imports(session)
+    assert res["merged"]["skipped_accounts"] == 1 and "tx_new" not in res["merged"]
+    assert len(session.execute(select(Account)).scalars().all()) == 1
+
+    imp = session.execute(select(Import)).scalar_one()
+    from pathlib import Path
+    Path(imp.stored_path).unlink()
+    res = svc.reparse_imports(session)
+    assert res["missing"] == 1 and res["files"] == 1 and res["failed"] == 0
+
+
+def test_reparse_routes(session):
+    p = _setup_token(session)
+    ibkr_sync._import_statement(session, p.id, flex_xml(cash=CASH))
+    for t in session.execute(select(Transaction)).scalars().all():
+        session.delete(t)
+    session.commit()
+    with TestClient(create_app()) as c:
+        assert "Re-parse stored statements" in c.get("/settings").text
+        j = c.post("/api/reparse", params={"provider": "ibkr"}).json()
+        assert j["files"] == 1 and j["merged"]["tx_new"] == 3 and j["failures"] == []
+        r = c.post("/settings/reparse", follow_redirects=False)
+        assert r.status_code in (302, 303) and "/settings" in r.headers["location"] and "Re-parse" in r.headers["location"].replace("%20", " ")

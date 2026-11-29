@@ -367,3 +367,58 @@ def discard(session: Session, import_id: int) -> None:
     if imp and imp.status != "confirmed":
         session.delete(imp)
         session.commit()
+
+
+# ------------------------------------------------------------------ re-parse stored files
+
+
+def reparse_imports(session: Session, provider: str | None = None) -> dict[str, Any]:
+    """Re-read every confirmed stored file with the current importers and merge it again.
+
+    Accounts are mapped by provider + external_ref to existing ones only (unknown ones are skipped, never
+    created). Idempotent: merging identical data is a no-op. Each merge rebuilds the affected monthly values.
+    """
+    q = select(Import).where(Import.status == "confirmed").order_by(Import.uploaded_at, Import.id)
+    if provider:
+        q = q.where(Import.provider == provider)
+    totals: Counter[str] = Counter()
+    failures: list[dict[str, str]] = []
+    files = missing = failed = 0
+    for imp in list(session.execute(q).scalars()):
+        files += 1
+        name, imp_id, prov, stored = imp.filename, imp.id, imp.provider, imp.stored_path
+        if not stored or not Path(stored).is_file():
+            missing += 1
+            continue
+        try:
+            result = reparse(imp)
+            mapping: dict[int, Any] = {}
+            for i, pa in enumerate(result.accounts):
+                acc = None
+                if pa.external_ref:
+                    acc = session.execute(
+                        select(Account).where(Account.provider == pa.provider, Account.external_ref == pa.external_ref)
+                    ).scalars().first()
+                if acc is None:
+                    totals["skipped_accounts"] += 1
+                    mapping[i] = "skip"
+                else:
+                    mapping[i] = acc.id
+            stats = merge_result(
+                session, result, mapping, session.get(Import, imp_id), source="ibkr_api" if prov == "ibkr" else "upload"
+            )
+            session.commit()
+            for k, v in stats.items():
+                if k != "accounts_skipped":
+                    totals[k] += v
+        except Exception as e:
+            session.rollback()
+            failed += 1
+            if len(failures) < 20:
+                failures.append({"filename": name, "error": f"{type(e).__name__}: {e}"})
+    return {"files": files, "merged": dict(totals), "missing": missing, "failed": failed, "failures": failures}
+
+
+def format_reparse(res: dict[str, Any]) -> str:
+    merged = ", ".join(f"{k}={v}" for k, v in sorted(res["merged"].items())) or "no changes"
+    return f"{res['files']} file(s), {merged}, missing={res['missing']}, failed={res['failed']}"

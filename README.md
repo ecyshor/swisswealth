@@ -158,6 +158,10 @@ backing off when IBKR throttles) until six years are covered or IBKR has no stat
 a minute and is safe to repeat. Alternatively, run the query in the Client Portal for each past year
 (custom date range) and upload the XML files on the Import page.
 
+**Re-parse.** Re-uploading a file that was already imported is skipped, so after an update that makes
+the importers extract more (for example IBKR deposits), click **Re-parse stored statements** in Settings
+(or `POST /api/reparse`). It re-reads every stored original into the existing accounts; it is safe to repeat.
+
 **Deposits and market gain.** Deposits and withdrawals (the `Deposits/Withdrawals` cash transactions)
 are stored separately from the NAV series. The IBKR account page then shows, for YTD, 1 year and
 all time, how much of the value change is deposits and how much is market gain (value change minus net

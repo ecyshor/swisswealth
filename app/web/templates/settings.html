@@ -27,6 +27,8 @@
   </div>
 </div>
 {% else %}<p class="muted">No persons yet.</p>{% endfor %}
+<h3>Stored statements</h3>
+<form method="post" action="/settings/reparse"><button class="btn" title="Re-reads every stored upload with the current importers; existing data is kept">Re-parse stored statements</button></form>
 <h3>Add person</h3>
 <form method="post" action="/settings/persons/save" class="form inline">
   <label>Name <input name="name" required></label>

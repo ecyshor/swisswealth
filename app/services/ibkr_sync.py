@@ -101,23 +101,38 @@ def sync_person(
 
         if years:
             total: Counter = Counter()
-            windows, end = 0, date.today()
-            for i in range(max(1, int(years))):
+            windows, end, misses = 0, date.today(), 0
+            reason = ""
+            n_windows = max(1, int(years))
+            for i in range(n_windows):
                 start = end - timedelta(days=WINDOW_DAYS - 1)
                 if i:
                     sleep(PAUSE)
+                span = f"{start:%Y-%m-%d}-{end:%Y-%m-%d}"
+                data = b""
                 try:
                     data = _fetch_retrying(token, query_id, start, end, sleep)
                 except ibkr_client.IbkrError as e:
-                    if e.code in NO_STATEMENT:
+                    if e.code not in NO_STATEMENT:
+                        raise
+                    miss = f"IBKR: no statement for {span} (code {e.code}: {e})"
+                else:
+                    miss = f"empty statement for {span}" if _is_empty(data) else ""
+                if miss:
+                    misses += 1
+                    reason = miss
+                    log.info("IBKR history person %s: %s", person_id, miss)
+                    if misses >= 2:
                         break
-                    raise
-                if _is_empty(data):
-                    break
-                total += _import_statement(session, person_id, data)
-                windows += 1
+                else:
+                    misses = 0
+                    total += _import_statement(session, person_id, data)
+                    windows += 1
                 end = start - timedelta(days=1)
-            return f"{windows} window(s) fetched, {_fmt(total)}"
+            else:
+                reason = f"covered {n_windows} year(s)"
+            log.info("IBKR history person %s: stopped: %s", person_id, reason)
+            return f"{windows} window(s) fetched, {_fmt(total)}; stopped: {reason}"
 
         if from_date is None and to_date is None:
             # incremental: re-fetch from 30 days before the newest stored API snapshot of this person
