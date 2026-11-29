@@ -21,6 +21,7 @@
   <div class="form inline">
     {% if has_ibkr %}
     <form method="post" action="/settings/persons/{{ p.id }}/fetch"><button class="btn">Fetch IBKR now</button></form>
+    <form method="post" action="/settings/persons/{{ p.id }}/fetch?years=6"><button class="btn" title="Fetches up to 6 years in 365-day windows; may take a minute">Fetch IBKR history (6 years)</button></form>
     {% else %}<span class="muted">IBKR sync: not installed</span>{% endif %}
     <form method="post" action="/settings/persons/{{ p.id }}/delete" onsubmit="return confirm('Delete person?')"><button class="btn danger small">Delete</button></form>
   </div>

@@ -11,7 +11,14 @@ from decimal import Decimal, InvalidOperation
 
 from lxml import etree
 
-from app.importers.base import ImportResult, ParsedAccount, ParsedPosition, ParsedSnapshot, register
+from app.importers.base import (
+    ImportResult,
+    ParsedAccount,
+    ParsedPosition,
+    ParsedSnapshot,
+    ParsedTransaction,
+    register,
+)
 
 
 def _date(s: str | None) -> date | None:
@@ -87,6 +94,7 @@ class IbkrFlexImporter:
                     pos_date = max(cands) if cands else max(by_date)
                 by_date[pos_date].positions = positions
             acc.snapshots = [by_date[d] for d in sorted(by_date)]
+            self._flows(st, acc, base, warnings)
 
             for cr in st.iter("ConversionRate"):
                 d, rate = _date(cr.get("reportDate")), _dec(cr.get("rate"))
@@ -96,6 +104,39 @@ class IbkrFlexImporter:
 
         fx_rates = [(d, c, r) for (d, c), r in sorted(fx.items())]
         return ImportResult(provider="ibkr", accounts=list(accounts.values()), fx_rates=fx_rates, warnings=warnings)
+
+    @staticmethod
+    def _flows(st: etree._Element, acc: ParsedAccount, base: str, warnings: list[str]) -> None:
+        """Deposits/withdrawals (external money movements) as kind="flow" transactions.
+
+        Other cash transaction types (dividends, taxes, interest, fees) are part of the investment result.
+        """
+        elems = [
+            e for e in st.findall("./CashTransactions/CashTransaction")
+            if (e.get("type") or "").strip().lower() == "deposits/withdrawals"
+        ]
+        detail = [e for e in elems if (e.get("levelOfDetail") or "DETAIL").upper() != "SUMMARY"]
+        seen_ids = {t.external_id for t in acc.transactions if t.external_id}
+        for e in detail or elems:
+            tid = (e.get("transactionID") or "").strip() or None
+            if tid and tid in seen_ids:
+                continue
+            d = _date(e.get("dateTime")) or _date(e.get("reportDate")) or _date(e.get("settleDate"))
+            amount = _dec(e.get("amount"))
+            if d is None or amount is None:
+                warnings.append(f"{acc.external_ref}: skipped deposit/withdrawal row with invalid date/amount")
+                continue
+            ccy = (e.get("currency") or base).upper()
+            fx = _dec(e.get("fxRateToBase"))
+            if fx is not None and fx > 0:
+                amount, ccy = (amount * fx).quantize(Decimal("0.0001")), base
+            # no fxRateToBase: keep the native currency, the pipeline converts with the FX table
+            if tid:
+                seen_ids.add(tid)
+            desc = (e.get("description") or "").strip() or ("Deposit" if amount >= 0 else "Withdrawal")
+            acc.transactions.append(
+                ParsedTransaction(date=d, amount=amount, currency=ccy, description=desc, kind="flow", external_id=tid)
+            )
 
     @staticmethod
     def _positions(st: etree._Element, acc_id: str, warnings: list[str]) -> list[ParsedPosition]:

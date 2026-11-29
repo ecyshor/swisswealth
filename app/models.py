@@ -113,6 +113,7 @@ class Transaction(Base):
     currency: Mapped[str] = mapped_column(String(3), default="CHF")
     description: Mapped[str] = mapped_column(String, default="")
     balance_after: Mapped[Decimal | None] = mapped_column(MONEY, nullable=True)
+    kind: Mapped[str] = mapped_column(String(16), default="", server_default="")  # "flow" = deposit/withdrawal
     import_id: Mapped[int | None] = mapped_column(ForeignKey("import.id"), nullable=True)
     dedup_key: Mapped[str] = mapped_column(String(40), unique=True)
 

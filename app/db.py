@@ -2,7 +2,7 @@ from __future__ import annotations
 
 from collections.abc import Iterator
 
-from sqlalchemy import create_engine, event
+from sqlalchemy import create_engine, event, inspect, text
 from sqlalchemy.engine import Engine
 from sqlalchemy.orm import DeclarativeBase, Session, sessionmaker
 
@@ -37,7 +37,18 @@ def init_engine(url: str | None = None) -> Engine:
     _engine = make_engine(url or config.db_url())
     SessionLocal.configure(bind=_engine)
     Base.metadata.create_all(_engine)
+    migrate(_engine)
     return _engine
+
+
+def migrate(engine: Engine) -> None:
+    """Idempotent in-place schema upgrades for databases created by older versions."""
+    insp = inspect(engine)
+    if "transaction" in insp.get_table_names():
+        cols = {c["name"] for c in insp.get_columns("transaction")}
+        if "kind" not in cols:
+            with engine.begin() as conn:
+                conn.execute(text('ALTER TABLE "transaction" ADD COLUMN kind VARCHAR(16) NOT NULL DEFAULT \'\''))
 
 
 def get_engine() -> Engine:

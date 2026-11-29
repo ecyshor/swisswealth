@@ -64,6 +64,9 @@ def dedup_keys(account_id: int | str, txs: list[ParsedTransaction]) -> list[str]
     seen: Counter[tuple] = Counter()
     keys = []
     for t in txs:
+        if t.kind == "flow" and t.external_id:  # provider id is stable across overlapping statements
+            keys.append(hashlib.sha1("|".join([str(account_id), "flow", t.external_id]).encode()).hexdigest())
+            continue
         base = (t.date.isoformat(), format(Decimal(t.amount).normalize(), "f"), t.description)
         idx = seen[base]
         seen[base] += 1
@@ -330,7 +333,8 @@ def merge_result(
             session.add(
                 Transaction(
                     account_id=acc.id, date=t.date, amount=t.amount, currency=t.currency,
-                    description=t.description, balance_after=t.balance_after, import_id=import_id, dedup_key=k,
+                    description=t.description, balance_after=t.balance_after, kind=t.kind,
+                    import_id=import_id, dedup_key=k,
                 )
             )
             stats["tx_new"] += 1
