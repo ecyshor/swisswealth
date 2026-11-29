@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import os
 from collections.abc import Iterator
 from datetime import date
 from decimal import Decimal
@@ -10,6 +11,8 @@ from sqlalchemy.orm import Session
 from app import db
 from app.models import Account, AccountOwner, Person, Snapshot
 from app.services.monthly import rebuild_monthly
+
+os.environ.setdefault("SWISSWEALTH_DISABLE_SCHEDULER", "1")
 
 
 @pytest.fixture()
