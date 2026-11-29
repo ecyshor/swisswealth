@@ -37,7 +37,7 @@ class Account(Base):
     provider: Mapped[str] = mapped_column(String(30), default="other")  # ibkr|viac|postfinance|neon|axa|other
     name: Mapped[str] = mapped_column(String(200))
     currency: Mapped[str] = mapped_column(String(3), default="CHF")
-    pillar: Mapped[str] = mapped_column(String(10), default="free")  # free|3a|2|vested
+    pillar: Mapped[str] = mapped_column(String(10), default="free")  # free|3a|2|vested|liability (negative values)
     liquid: Mapped[bool] = mapped_column(Boolean, default=True)
     external_ref: Mapped[str | None] = mapped_column(String(100), nullable=True)
     active: Mapped[bool] = mapped_column(Boolean, default=True)

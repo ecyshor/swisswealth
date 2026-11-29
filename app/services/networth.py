@@ -36,6 +36,8 @@ class Totals:
     by_provider: dict[str, Decimal] = field(default_factory=dict)
     liquid: Decimal = ZERO
     locked: Decimal = ZERO
+    liabilities: Decimal = ZERO  # sum of liability accounts (stored negative)
+    assets: Decimal = ZERO  # total - liabilities, i.e. gross assets
     rows: list[AccountRow] = field(default_factory=list)
 
 
@@ -68,10 +70,14 @@ def current_totals(session: Session, scope: int | None = None, today: date | Non
         t.total += value
         by_pillar[a.pillar] += value
         by_provider[a.provider] += value
-        if a.liquid:
-            t.liquid += value
+        if a.pillar == "liability":
+            t.liabilities += value
         else:
-            t.locked += value
+            t.assets += value
+            if a.liquid:
+                t.liquid += value
+            else:
+                t.locked += value
     t.by_pillar = dict(by_pillar)
     t.by_provider = dict(by_provider)
     return t

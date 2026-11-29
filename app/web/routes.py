@@ -24,7 +24,8 @@ from app.services.networth import changes, current_totals
 router = APIRouter()
 templates = Jinja2Templates(directory=str(Path(__file__).parent / "templates"))
 
-PILLARS = {"free": "Free assets", "3a": "Pillar 3a", "2": "Pillar 2 (BVG)", "vested": "Vested benefits"}
+PILLARS = {"free": "Free assets", "3a": "Pillar 3a", "2": "Pillar 2 (BVG)", "vested": "Vested benefits",
+           "liability": "Liability"}
 PROVIDERS = ["ibkr", "viac", "postfinance", "neon", "axa", "other"]
 PALETTE = ["#2563eb", "#16a34a", "#d97706", "#9333ea", "#dc2626", "#0891b2", "#be185d", "#65a30d"]
 
@@ -142,9 +143,11 @@ def dashboard(request: Request, session: Session = Depends(get_session)):
             if any(data):
                 datasets.append({"label": label, "data": data, "color": _color(i)})
     area = {"labels": labels, "datasets": datasets}
-    pillar = {"labels": [PILLARS.get(k, k) for k in totals.by_pillar],
-              "values": [float(v) for v in totals.by_pillar.values()]}
-    provider = {"labels": list(totals.by_provider), "values": [float(v) for v in totals.by_provider.values()]}
+    # doughnuts show assets only; liabilities (negative) are listed separately on the dashboard
+    pos = {k: v for k, v in totals.by_pillar.items() if k != "liability"}
+    pillar = {"labels": [PILLARS.get(k, k) for k in pos], "values": [float(v) for v in pos.values()]}
+    prov = {k: v for k, v in totals.by_provider.items() if v > 0}
+    provider = {"labels": list(prov), "values": [float(v) for v in prov.values()]}
     return render(request, session, "dashboard.html", totals=totals, ch=ch, area=area, pillar=pillar,
                   provider=provider, liquid={"labels": ["Liquid", "Locked"],
                                              "values": [float(totals.liquid), float(totals.locked)]})
