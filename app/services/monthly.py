@@ -17,6 +17,14 @@ ZERO = Decimal(0)
 Q = Decimal("0.0001")
 
 
+FLOW_PROVIDERS = ("ibkr", "viac")
+
+
+def tracks_flows(account: Account) -> bool:
+    """Accounts whose deposits/withdrawals are imported (and shown separately from market gain)."""
+    return account.provider in FLOW_PROVIDERS
+
+
 def month_start(d: date) -> date:
     return d.replace(day=1)
 
@@ -73,6 +81,18 @@ def _compute(
     )
     if not snaps and not txs:
         return []
+    flows: list[tuple[date, Decimal]] = []
+    if snaps and not txs and tracks_flows(account):
+        flows = [
+            (t.date, to_chf_safe(session, Decimal(t.amount), t.currency, t.date))
+            for t in session.execute(
+                select(Transaction).where(Transaction.account_id == account.id, Transaction.kind == "flow")
+                .order_by(Transaction.date, Transaction.id)
+            ).scalars()
+        ]
+
+    def flow_sum(after: date, upto: date) -> Decimal:
+        return sum((v for d, v in flows if after < d <= upto), ZERO)
 
     anchors: list[tuple[date, Decimal]] = [(s.date, Decimal(s.value_chf)) for s in snaps]
     if not anchors:
@@ -128,8 +148,16 @@ def _compute(
             nxt = after[0]
             span = (nxt[0] - prev[0]).days
             frac = Decimal((t_end - prev[0]).days) / Decimal(span) if span else ZERO
-            val = prev[1] + (nxt[1] - prev[1]) * frac
-            note = f"interpolated between {prev[0].isoformat()} and {nxt[0].isoformat()}"
+            if flows:  # deposits land in their month, only the market part is interpolated
+                market = nxt[1] - prev[1] - flow_sum(prev[0], nxt[0])
+                val = prev[1] + flow_sum(prev[0], t_end) + market * frac
+                note = f"interpolated between {prev[0].isoformat()} and {nxt[0].isoformat()} plus deposits"
+            else:
+                val = prev[1] + (nxt[1] - prev[1]) * frac
+                note = f"interpolated between {prev[0].isoformat()} and {nxt[0].isoformat()}"
+        elif flows:
+            val = prev[1] + flow_sum(prev[0], t_end)
+            note = f"carried forward from {prev[0].isoformat()} + deposits"
         else:
             val = prev[1]
             note = f"carried forward from {prev[0].isoformat()}"

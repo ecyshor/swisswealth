@@ -1,9 +1,10 @@
 """VIAC (Terzo Vorsorgestiftung der WIR Bank) pillar 3a PDFs.
 
 * Reporting (half-yearly / yearly portfolio report): one snapshot per portfolio at the reporting date, with positions.
-* Tax certificate and deposit confirmation: contain contributions only, no balance. Contributions are NOT emitted as
-  transactions on purpose: monthly.py derives balances from transactions for accounts that have any, which is wrong
-  for an invested portfolio. They are reported as informational warnings and produce no accounts.
+* Deposit confirmation: one external deposit (Transaction.kind="flow") for the portfolio, no snapshot. Flows never
+  drive the monthly series (monthly.py ignores them for balances, it only adds them to the estimate between
+  reportings), so emitting them is safe and lets the app split deposits from market gain.
+* Tax certificate: contributions only, no balance. Reported as informational warnings and produces no accounts.
 """
 
 from __future__ import annotations
@@ -11,7 +12,14 @@ from __future__ import annotations
 import re
 from decimal import Decimal
 
-from app.importers.base import ImportResult, ParsedAccount, ParsedPosition, ParsedSnapshot, register
+from app.importers.base import (
+    ImportResult,
+    ParsedAccount,
+    ParsedPosition,
+    ParsedSnapshot,
+    ParsedTransaction,
+    register,
+)
 from app.importers.pdfutil import MONEY, is_pdf, parse_date, parse_money, pdf_pages
 
 PROVIDER = "viac"
@@ -152,13 +160,24 @@ class ViacDepositPdfImporter:
     def parse(self, filename: str, data: bytes) -> ImportResult:
         text = _text(data)
         pf = re.search(rf"Portfolio\s+({PORTFOLIO_NO})", text)
-        cr = re.search(rf"(?:Credit|Gutschrift):\s*Value date\s+({DATE})\s+CHF\s+({MONEY})", text)
+        cr = re.search(rf"(?:Credit|Gutschrift):\s*(?:Value date|Valuta)\s+({DATE})\s+CHF\s+({MONEY})", text)
         if not cr:
             raise ValueError("VIAC deposit confirmation: credit line not found")
-        msg = (f"VIAC deposit confirmation: CHF {parse_money(cr.group(2))} on {parse_date(cr.group(1))} to portfolio "
-               f"{pf.group(1) if pf else '?'}: no balance information, nothing imported "
-               "(the next reporting carries the value)")
-        return ImportResult(provider=PROVIDER, accounts=[], warnings=[msg])
+        day, amount = parse_date(cr.group(1)), parse_money(cr.group(2))
+        if pf is None:
+            msg = (f"VIAC deposit confirmation: CHF {amount} on {day}: portfolio number not found, nothing imported "
+                   "(the next reporting carries the value)")
+            return ImportResult(provider=PROVIDER, accounts=[], warnings=[msg])
+        ref = re.search(r"(?:Reference number|Referenznummer)[ \t]*:?[ \t]*([\d ]*\d)", text)
+        kind = re.search(r"(?:Payment type|Incoming payment from|Zahlungsart)[ \t]*:[ \t]*(?:Deposit[ \t]+)?(\w+)", text)
+        desc = "Deposit 3a" + (f" {kind.group(1)}" if kind else "")
+        tx = ParsedTransaction(
+            date=day, amount=amount, currency="CHF", description=desc, kind="flow",
+            external_id=("viac-" + ref.group(1).replace(" ", "")) if ref else None)
+        acc = ParsedAccount(
+            provider=PROVIDER, external_ref=pf.group(1), name=f"VIAC {pf.group(1)}", currency="CHF", pillar="3a",
+            liquid=False, snapshots=[], transactions=[tx])
+        return ImportResult(provider=PROVIDER, accounts=[acc])
 
 
 register(ViacReportingPdfImporter())

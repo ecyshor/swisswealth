@@ -29,7 +29,7 @@ from app.models import (
     validate_shares,
 )
 from app.services import imports as imp_svc
-from app.services.monthly import month_end, rebuild_monthly, series
+from app.services.monthly import FLOW_PROVIDERS, month_end, rebuild_monthly, series
 from app.services.networth import changes, current_totals, deltas, latest_actual
 from app.services.performance import flow_items, flows_by_month, performance, performance_periods, tracks_flows
 
@@ -168,7 +168,8 @@ def dashboard(request: Request, session: Session = Depends(get_session)):
     inv = performance(session, scope, date(date.today().year, 1, 1))["total"]
     return render(request, session, "dashboard.html", totals=totals, ch=ch, area=area, pillar=pillar,
                   provider=provider, inv=inv, liquid={"labels": ["Liquid", "Locked"],
-                                             "values": [float(totals.liquid), float(totals.locked)]})
+                                             "values": [float(totals.liquid), float(totals.locked)]},
+                  inv_providers=[x.upper() for x in FLOW_PROVIDERS])
 
 
 # ----------------------------------------------------------------- history

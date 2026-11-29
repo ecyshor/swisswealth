@@ -80,7 +80,28 @@ def test_viac_reporting_two_portfolios_with_positions():
     assert s.positions[1].quantity == D("2.00")
 
 
-def test_viac_tax_certificate_and_deposit_are_informational():
+def viac_deposit(amount: str = "7'258.00", day: str = "26.11.2026", pf: str | None = "3.000.000.000.02",
+                 layout: str = "amount", ref: str | None = None, lang: str = "en", ptype: str | None = None) -> bytes:
+    """Synthetic deposit confirmation. layout: 'amount' = "Incoming payment: Amount CHF x", 'plain' = no "Amount"."""
+    inc = f"Incoming payment: Amount CHF {amount}" if layout == "amount" else f"Incoming payment: CHF {amount}"
+    credit = f"Credit: Value date {day} CHF {amount}"
+    title = "Deposit 3a"
+    if lang == "de":
+        inc = inc.replace("Incoming payment", "Eingehende Zahlung")
+        credit, title = f"Gutschrift: Valuta {day} CHF {amount}", "Einzahlung 3a"
+    lines = ["Terzo Pension Foundation www.viac.ch"]
+    if pf:
+        lines.append(f"Portfolio {pf}")
+    lines += [f"Basel, {day}", title, f"Credit from {day}:", inc]
+    if ptype:
+        lines.append(f"Payment type: {ptype}")
+    if ref:
+        lines.append(f"Reference number {ref}")
+    lines.append(credit)
+    return make_pdf([lines])
+
+
+def test_viac_tax_certificate_is_informational_and_deposit_is_a_flow():
     tax = make_pdf([[
         "Terzo Vorsorgestiftung der WIR Bank support@viac.ch",
         "Bescheinigung über Vorsorgebeiträge Art. 81 Abs. 3 BVG, Art. 8 BVV 3",
@@ -96,7 +117,26 @@ def test_viac_tax_certificate_and_deposit_are_informational():
                      "Credit from 26.11.2026:", "Incoming payment: CHF 7'258.00", "Credit: Value date 26.11.2026 CHF 7'258.00"]])
     assert ViacDepositPdfImporter().detect("d.pdf", dep) and not ViacReportingPdfImporter().detect("d.pdf", dep)
     r = ViacDepositPdfImporter().parse("d.pdf", dep)
-    assert r.accounts == [] and "7258.00" in r.warnings[0]
+    (a,) = r.accounts
+    assert (a.provider, a.external_ref, a.snapshots) == ("viac", "3.000.000.000.02", [])
+    (t,) = a.transactions
+    assert (t.date, t.amount, t.currency, t.kind) == (date(2026, 11, 26), D("7258.00"), "CHF", "flow")
+    assert t.description == "Deposit 3a"
+    assert t.external_id is None
+
+
+def test_viac_deposit_layouts_reference_and_german():
+    imp = ViacDepositPdfImporter()
+    plain = viac_deposit(layout="plain", ref="12 345 678", ptype="QR")
+    assert imp.detect("d.pdf", plain)
+    (t,) = imp.parse("d.pdf", plain).accounts[0].transactions
+    assert t.amount == D("7258.00") and t.external_id == "viac-12345678" and t.description == "Deposit 3a QR"
+    de = viac_deposit(lang="de", day="03.01.2027", amount="500.00")
+    assert imp.detect("d.pdf", de)
+    (t,) = imp.parse("d.pdf", de).accounts[0].transactions
+    assert (t.date, t.amount) == (date(2027, 1, 3), D("500.00"))
+    no_pf = imp.parse("d.pdf", viac_deposit(pf=None))
+    assert no_pf.accounts == [] and no_pf.warnings
 
 
 def test_viac_history_backfill_and_idempotent(session):

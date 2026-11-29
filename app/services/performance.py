@@ -1,4 +1,4 @@
-"""Investment performance for accounts with tracked deposits/withdrawals (IBKR).
+"""Investment performance for accounts with tracked deposits/withdrawals (IBKR, VIAC).
 
 Value change = market gain + net flows. Gain percentage is a simple Modified Dietz return.
 """
@@ -15,16 +15,20 @@ from sqlalchemy import select
 from sqlalchemy.orm import Session
 
 from app.models import Account, MonthlyValue, Snapshot, Transaction
-from app.services.monthly import add_months, month_end, month_start, owner_shares, to_chf_safe
+from app.services.monthly import (
+    FLOW_PROVIDERS,
+    add_months,
+    month_end,
+    month_start,
+    owner_shares,
+    to_chf_safe,
+    tracks_flows,
+)
 
+__all__ = ["FLOW_PROVIDERS", "tracks_flows"]
 ZERO = Decimal(0)
 Q = Decimal("0.0001")
 PERIODS = ("ytd", "1y", "all")
-
-
-def tracks_flows(account: Account) -> bool:
-    """Accounts whose deposits/withdrawals are imported (and shown separately from market gain)."""
-    return account.provider == "ibkr"
 
 
 @dataclass
