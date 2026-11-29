@@ -10,6 +10,7 @@ RUN VIRTUAL_ENV=/opt/venv uv pip install --no-cache .
 
 FROM python:3.12-slim AS runtime
 ENV PATH="/opt/venv/bin:$PATH" PYTHONUNBUFFERED=1 PYTHONDONTWRITEBYTECODE=1 DATA_DIR=/data TZ=Europe/Zurich
+RUN apt-get update && apt-get install -y --no-install-recommends tesseract-ocr tesseract-ocr-eng tesseract-ocr-deu tesseract-ocr-fra && rm -rf /var/lib/apt/lists/*
 RUN useradd --system --uid 10001 --home-dir /app --create-home app && mkdir /data && chown app:app /data
 COPY --from=build /opt/venv /opt/venv
 USER app

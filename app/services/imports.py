@@ -3,6 +3,8 @@
 from __future__ import annotations
 
 import hashlib
+import io
+import zipfile
 from collections import Counter
 from dataclasses import dataclass, field
 from datetime import date
@@ -158,6 +160,29 @@ def build_preview(session: Session, imp: Import, result: ImportResult) -> Previe
         ap.tx_new = len(keys) - ap.tx_duplicate
         prev.accounts.append(ap)
     return prev
+
+
+MAX_ZIP_MEMBERS = 500
+MAX_ZIP_BYTES = 200 * 1024 * 1024
+
+
+def expand_upload(filename: str, data: bytes) -> list[tuple[str, bytes]]:
+    """A .zip upload becomes one (name, bytes) per member (one level, no directories/hidden files); other files pass through."""
+    if not (filename.lower().endswith(".zip") and zipfile.is_zipfile(io.BytesIO(data))):
+        return [(filename, data)]
+    out: list[tuple[str, bytes]] = []
+    with zipfile.ZipFile(io.BytesIO(data)) as zf:
+        infos = [i for i in zf.infolist() if not i.is_dir()]
+        if len(infos) > MAX_ZIP_MEMBERS or sum(i.file_size for i in infos) > MAX_ZIP_BYTES:
+            raise ValueError("zip archive too large")
+        for info in infos:
+            base = info.filename.replace("\\", "/").rsplit("/", 1)[-1]
+            if not base or base.startswith(".") or "__MACOSX" in info.filename:
+                continue
+            content = zf.read(info)
+            if content:
+                out.append((base, content))
+    return out
 
 
 def stage_upload(session: Session, filename: str, data: bytes) -> Preview:
