@@ -1,20 +1,175 @@
 # swisswealth
 
-Local, self-hosted Swiss household wealth tracker (IBKR, VIAC, PostFinance, neon, AXA BVG).
-Single container, SQLite, fully offline: no CDN, no telemetry. All assets (HTMX, Chart.js) are vendored.
+A self-hosted net-worth tracker for Swiss households. It reads the statements your banks, broker,
+3a provider and pension fund already give you, and turns them into a month-by-month history of
+your wealth across all three pillars.
 
-## Quick start
+It runs as a single Docker container with SQLite. Everything stays on your machine: no cloud
+service, no bank passwords, no CDN, no telemetry. The only outbound call is the optional daily
+Interactive Brokers sync, made with a read-only Flex token you create yourself.
 
-```bash
-cp .env.example .env        # optionally set SECRET_KEY (see file)
-docker compose up -d --build
-open http://127.0.0.1:8080
+## What it offers
+
+- **One view across providers.** Interactive Brokers, PostFinance, VIAC (pillar 3a) and AXA
+  (pillar 2 / BVG pension fund) are imported automatically. Any other account can use the generic
+  CSV import or manual snapshots.
+- **Swiss pillars.** Each account is tagged as free assets, pillar 3a, pillar 2, vested benefits or
+  liability. The dashboard splits net worth by pillar, by provider and into liquid vs. locked.
+- **Month-over-month history.** The History page has one row per month: one column per account, the total,
+  and the change in CHF and %. It includes yearly summary rows, a 1Y / 3Y / 5Y / all range picker and CSV
+  export.
+- **History from documents.** Imports keep every dated value a document contains, not just the latest one:
+  - **IBKR:** daily NAV for the whole statement period.
+  - **PostFinance:** the opening and closing balance of each statement, plus every booking.
+  - **VIAC:** every half-yearly reporting.
+  - **AXA:** current and prior-year retirement savings.
+
+  Uploading a few years of statements therefore gives you a few years of history immediately.
+- **Estimated months are visible.** A month with no statement value is estimated:
+  - interpolated between two known points, or
+  - carried forward from the last one.
+
+  These months are marked as estimated in the History table, with a tooltip giving the source.
+  Known months come straight from a statement or the daily NAV.
+- **Several people, shared accounts.** Add each person in the household. An account can be owned by
+  one person or split between several (for example 50/50). A switcher shows the whole household or one
+  person; joint accounts are counted once in the household and split by share per person.
+- **Liabilities.** Credit cards and loans are tracked as negative balances, and net worth is
+  assets minus liabilities.
+- **Retirement projection.** The projected BVG retirement capital from the AXA certificate is stored as a
+  projection and never counted in totals. It is not charted yet.
+- **Safe re-imports.** Uploading the same file twice changes nothing, a newer document wins over an older
+  one for the same date, and manual entries are never overwritten. Each upload shows a preview of what
+  will be added or changed before you confirm.
+- **Zip uploads.** Drop the zip bundles that VIAC or PostFinance give you directly; each file inside is
+  imported.
+- **CHF everywhere.** Foreign-currency values are converted to CHF with the FX rates from the IBKR
+  statements.
+
+## Supported documents
+
+| Provider | What to upload | What you get |
+|---|---|---|
+| Interactive Brokers | Activity Flex Query XML, or automatic daily sync via the Flex Web Service | Daily NAV in base currency, open positions, FX rates |
+| PostFinance | Monthly account statement PDFs (`REP_P_…`), yearly interest statements (`TAX_P_…`), e-finance CSV export, camt.053 XML | Opening and closing balances, every booking, year-end balances |
+| VIAC | Portfolio reporting PDFs (half-yearly / yearly) | Value per 3a portfolio at each reporting date, positions |
+| AXA (BVG) | Pension fund certificate PDF (*Vorsorgeausweis*), English or German | Retirement savings at the certificate date and the prior year-end, projected retirement capital |
+| Any bank (ISO 20022) | camt.053 XML | Closing balances and bookings |
+| Anything else | CSV with columns `date,account,value,currency`, or manual snapshots in the UI | Values at the dates you provide |
+
+VIAC tax certificates and deposit confirmations are recognised but skipped, because they contain no
+balance. The AXA certificates are scanned images: they are read with OCR (tesseract, included in the
+image), so check the imported values once.
+
+## Setup
+
+### 1. Run the container
+
+With Docker Compose (the repository's `docker-compose.yml` does the same):
+
+```yaml
+services:
+  swisswealth:
+    image: ghcr.io/ecyshor/swisswealth:latest
+    ports:
+      - "127.0.0.1:8080:8080"   # drop 127.0.0.1 to reach it from other machines on your LAN
+    environment:
+      - TZ=Europe/Zurich
+    volumes:
+      - ./data:/data
+    restart: unless-stopped
 ```
 
-The image `ghcr.io/ecyshor/swisswealth` is private; to pull it instead of building run
-`docker login ghcr.io` with a personal access token that has `read:packages`, then `docker compose pull`.
+```bash
+docker compose up -d
+```
 
-Data lives in `./data` (`wealth.db`, `uploads/`, and `secret.key` if no `SECRET_KEY` is set). Back this folder up.
+Then open http://127.0.0.1:8080. Images are published for `linux/amd64` and `linux/arm64` (so a
+Raspberry Pi or most NAS boxes work). `:latest` follows the main branch; pushing a `vX.Y.Z` tag
+publishes versioned images.
+
+The container runs as UID 10001. If you bind-mount a host folder for `/data`, make it writable for
+that user first:
+
+```bash
+mkdir -p data && sudo chown 10001:10001 data
+```
+
+To build the image yourself instead: `docker compose up -d --build`.
+
+### 2. Back up `/data`
+
+All state lives in the data volume:
+
+- `wealth.db`: the database.
+- `uploads/`: the original uploaded files, kept so they can be re-parsed later.
+- `secret.key`: the key that encrypts stored IBKR tokens. It is generated on first start unless you
+  set `SECRET_KEY` (see `.env.example`).
+
+Back up the whole folder. Without `secret.key` you only lose the stored IBKR tokens; you can enter
+them again.
+
+### 3. Add people and import statements
+
+1. **Settings → Persons:** add everyone in the household.
+2. **Import:** drag in statements (PDF, XML, CSV or zip). The preview lists each detected account:
+   - Link it to an existing account, or create a new one and choose its owners and shares.
+   - It shows how many history points will be added or changed.
+
+   Then confirm. Later files for the same account are matched automatically (by IBAN, portfolio
+   number, policy number or IBKR account ID).
+3. **Accounts:** check the pillar and liquidity of each account, and add manual snapshots for anything
+   without an importer.
+
+Where to get the files:
+
+- **PostFinance (e-finance):** download the account statement PDFs from the document archive, or
+  export bookings as CSV or camt.053.
+- **VIAC:** in the web app, go to Documents, filter for reportings and download them (a zip of the
+  selection works).
+- **AXA:** download the pension fund certificates from the myAXA portal.
+- **Interactive Brokers:** see below.
+
+### 4. Interactive Brokers (optional, automatic)
+
+1. In the IBKR Client Portal, open **Performance & Reports → Flex Queries** and create an
+   **Activity Flex Query** with these sections:
+   - Equity Summary in Base
+   - Open Positions (summary)
+   - Conversion Rates
+   - Cash Report (optional)
+
+   Format **XML**, period **Last 365 calendar days**.
+2. Under **Flex Web Service Configuration**, enable the service and generate a token.
+3. In swisswealth, open **Settings → IBKR** for the account's owner and enter the token and the
+   query ID. The token is stored encrypted.
+
+The app then fetches the statement daily at 07:00 Europe/Zurich. **Fetch IBKR now** runs it on demand.
+
+IBKR limits a Flex statement to 365 days. For older history, run the query in the Client Portal
+for each past year (custom date range) and upload the XML files on the Import page.
+
+### Configuration
+
+| Variable | Default | Purpose |
+|---|---|---|
+| `DATA_DIR` | `/data` in the image | Where the database, uploads and key are stored |
+| `SECRET_KEY` | generated into `$DATA_DIR/secret.key` | Fernet key used to encrypt IBKR tokens |
+| `TZ` | `Europe/Zurich` | Timezone for the daily sync |
+| `SWISSWEALTH_DISABLE_SCHEDULER` | unset | Set to `1` to turn off the daily IBKR sync |
+
+There is no login. Run it on a trusted network, or put it behind a reverse proxy that handles
+authentication.
+
+## Limitations
+
+- **neon:** there is no importer yet. Use manual snapshots or the generic CSV import.
+- **PostFinance credit card bills:** no importer yet. A credit card can be tracked as a `liability`
+  account with manual snapshots.
+- **Parser testing:** the PDF parsers were built against English-language statements. German and
+  French labels are supported but tested less.
+- **Format changes:** a provider changing its document layout can break a parser. Manual snapshots
+  always work as a fallback.
 
 ## Development
 
@@ -25,30 +180,48 @@ pytest -q && ruff check .
 DATA_DIR=./data uvicorn app.main:create_app --factory --reload --port 8080
 ```
 
-## Architecture
+Without a local Python, run the same commands in a container: `scripts/dev.sh "pytest -q && ruff check ."`.
 
-- `app/main.py` FastAPI factory (`create_app`), `/healthz`, static mount, `create_all` + scheduler on startup.
-- `app/models.py` SQLAlchemy 2 models: Person, Account (+ AccountOwner shares), Import, Snapshot, Position,
-  Transaction, FxRate, MonthlyValue (cache).
-- `app/services/imports.py` upload -> detect -> preview -> confirm/merge. Idempotent; manual snapshots are never
-  overwritten; a newer document wins over an older one.
-- `app/services/monthly.py` month-end series (exact from snapshots/transactions, otherwise interpolated or carried
-  forward and flagged `estimated`). `app/services/networth.py` household / per-person totals and changes.
-- `app/web/` Jinja2 + HTMX pages; charts get their data from JSON blocks rendered by `static/app.js`.
-- Person switcher: `?p=<person_id>` (cookie-persisted), absent = household. Joint accounts are counted once in the
-  household and split by share per person.
+The committed test fixtures are synthetic. To also run the parsers over your own documents, put them
+in `<dir>/<provider>/` (`ibkr`, `postfinance`, `viac`, `axa`) and set `SWISSWEALTH_SAMPLES=<dir>`.
+Those tests are skipped when the variable is unset. Keep real statements out of the repository.
 
-## Importer contract
+### Architecture
 
-Implement `app.importers.base.Importer` (`provider`, `detect(filename, data)`, `parse(filename, data) -> ImportResult`)
-and call `register(YourImporter())` from `app/importers/__init__.py`. A parser returns `ParsedAccount`s (with
-`ParsedSnapshot`s, optional `ParsedPosition`s and `ParsedTransaction`s) plus optional FX rates; the pipeline handles
-matching (provider + `external_ref`), CHF conversion, merging and the monthly rebuild.
-`GenericCsvImporter` (columns `date,account,value,currency`) is the reference implementation.
+- **`app/main.py`:** the FastAPI app factory (`create_app`) and `/healthz`. It creates tables and
+  starts the scheduler on startup.
+- **`app/models.py`:** SQLAlchemy 2 models:
+  - Person
+  - Account, with AccountOwner shares
+  - Import
+  - Snapshot (`actual` or `projection`)
+  - Position
+  - Transaction
+  - FxRate
+  - MonthlyValue (a cache of the monthly series)
+- **`app/services/imports.py`:** the import pipeline (upload → detect → preview → confirm/merge). It
+  is idempotent; manual snapshots are never overwritten, and a newer document wins over an older one.
+- **`app/services/monthly.py`:** the month-end series per account:
+  - Cash accounts: rebuilt from bookings anchored on statement balances.
+  - Other accounts: taken from snapshots, interpolated or carried forward otherwise, and flagged as
+    `estimated`.
+- **`app/services/networth.py`:** household and per-person totals and changes.
+- **`app/services/ibkr_client.py`, `ibkr_sync.py`, `app/scheduler.py`:** the Flex Web Service client
+  and the daily sync.
+- **`app/web/`:** Jinja2 + HTMX pages. Chart.js and htmx are vendored in `static/vendor/`.
 
-## PostFinance
+### Adding an importer
 
-Statement PDFs (`REP_P_*`), yearly interest statements (`TAX_P_*`), e-finance CSV exports and camt.053 XML are
-supported. Credit cards and loans use pillar `liability` (snapshots stored negative; net worth = assets - liabilities).
+Implement `app.importers.base.Importer`:
+- `provider`
+- `detect(filename, data)`: cheap and specific.
+- `parse(filename, data) -> ImportResult`: pure, with no database access.
 
-TODO: credit card bills (PostFinance Card) - pending sample.
+Register it with `register(...)` and import the module in `app/importers/__init__.py`.
+
+A parser returns `ParsedAccount`s with a stable `external_ref` (IBAN, portfolio or policy number).
+Each account carries `ParsedSnapshot`s, plus optional `ParsedPosition`s and `ParsedTransaction`s.
+A parser can also return FX rates. The pipeline handles account matching, CHF conversion, merging
+and the monthly rebuild.
+
+`GenericCsvImporter` is the smallest reference implementation.
