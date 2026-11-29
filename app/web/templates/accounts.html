@@ -1,0 +1,44 @@
+{% extends "base.html" %}
+{% from "_macros.html" import owner_fields %}
+{% block title %}Accounts · swisswealth{% endblock %}
+{% block content %}
+<h1>Accounts</h1>
+
+{% macro account_form(a) %}
+<form method="post" action="/accounts/save" class="form">
+  {% if a %}<input type="hidden" name="id" value="{{ a.id }}">{% endif %}
+  <label>Name <input name="name" required value="{{ a.name if a }}"></label>
+  <label>Provider <select name="provider">{% for p in PROVIDERS %}<option {{ 'selected' if a and a.provider == p }}>{{ p }}</option>{% endfor %}</select></label>
+  <label>Pillar <select name="pillar">{% for k, v in PILLARS.items() %}<option value="{{ k }}" {{ 'selected' if a and a.pillar == k }}>{{ v }}</option>{% endfor %}</select></label>
+  <label>Currency <input name="currency" size="4" maxlength="3" value="{{ a.currency if a else 'CHF' }}"></label>
+  <label>Reference (IBAN / portfolio / policy) <input name="external_ref" value="{{ a.external_ref or '' if a }}"></label>
+  <label class="chk"><input type="checkbox" name="liquid" {{ 'checked' if not a or a.liquid }}> Liquid</label>
+  {% if a %}<label class="chk"><input type="checkbox" name="active" {{ 'checked' if a.active }}> Active</label>{% endif %}
+  {% set owners = {} %}
+  {% if a %}{% for o in a.owners %}{% set _ = owners.update({o.person_id: o.share}) %}{% endfor %}{% endif %}
+  {{ owner_fields(persons, '', owners) }}
+  <button class="btn primary">Save</button>
+</form>
+{% endmacro %}
+
+{% for a in accs %}
+<section class="card {{ 'inactive' if not a.active }}">
+  <h2>{{ a.name }} <small class="muted">{{ a.provider }} · {{ PILLARS.get(a.pillar, a.pillar) }} · {{ a.currency }}{% if a.external_ref %} · {{ a.external_ref }}{% endif %}</small></h2>
+  <p>{% for o in a.owners %}<span class="chip"><span class="dot" style="background:{{ pmap[o.person_id].color }}"></span>{{ pmap[o.person_id].name }} {{ (o.share*100)|round(1) }}%</span>{% else %}<span class="muted">no owners</span>{% endfor %}</p>
+  <details><summary>Edit</summary>{{ account_form(a) }}
+    <form method="post" action="/accounts/{{ a.id }}/delete" onsubmit="return confirm('Delete this account and all its data?')"><button class="btn danger">Delete account</button></form></details>
+  <details><summary>Snapshots ({{ snaps[a.id]|length }})</summary>
+    <form method="post" action="/accounts/{{ a.id }}/snapshot" class="form inline">
+      <label>Date <input type="date" name="date" value="{{ today }}" required></label>
+      <label>Value <input name="value" required inputmode="decimal"></label>
+      <label>Currency <input name="currency" size="4" value="{{ a.currency }}"></label>
+      <button class="btn">Add manual snapshot</button></form>
+    <table><thead><tr><th>Date</th><th>Kind</th><th>Source</th><th class="num">Native</th><th class="num">CHF</th><th></th></tr></thead><tbody>
+    {% for s in snaps[a.id] %}<tr><td>{{ s.date }}</td><td>{{ s.kind }}</td><td>{{ s.source }}</td><td class="num">{{ s.value_native|chf }}</td><td class="num">{{ s.value_chf|chf }}</td>
+    <td><form method="post" action="/snapshots/{{ s.id }}/delete"><button class="btn small danger">Delete</button></form></td></tr>{% endfor %}
+    </tbody></table></details>
+</section>
+{% else %}<p class="muted">No accounts yet.</p>{% endfor %}
+
+<section class="card"><h2>New account</h2>{{ account_form(none) }}</section>
+{% endblock %}

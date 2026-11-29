@@ -1,0 +1,31 @@
+{% from "_macros.html" import owner_fields %}
+{% for pv in previews %}
+<section class="card">
+  <h2>{{ pv.import_row.filename }} <small class="muted">{{ pv.import_row.provider or '' }}</small></h2>
+  {% if pv.duplicate %}
+    <p class="badge warn">Duplicate: this exact file was already imported.</p>
+  {% elif pv.import_row.status == 'failed' %}
+    <p class="neg">{{ pv.import_row.error }}</p>
+  {% else %}
+  {% for w in pv.warnings %}<p class="muted">⚠ {{ w }}</p>{% endfor %}
+  <form hx-post="/import/{{ pv.import_row.id }}/confirm" hx-target="closest section" hx-swap="innerHTML">
+    {% for a in pv.accounts %}
+    <div class="acct">
+      <h3>{{ a.parsed.name }} <small class="muted">{{ a.parsed.provider }} · {{ a.parsed.pillar }} · {{ a.parsed.currency }}{% if a.parsed.external_ref %} · {{ a.parsed.external_ref }}{% endif %}</small></h3>
+      <label>Import into
+        <select name="map_{{ a.index }}">
+          <option value="new" {{ 'selected' if not a.suggested_id }}>New account</option>
+          {% for c in a.candidates %}<option value="{{ c.id }}" {{ 'selected' if c.id == a.suggested_id }}>{{ c.name }}</option>{% endfor %}
+          <option value="skip">Skip</option>
+        </select></label>
+      <p class="muted">Snapshots: {{ a.snap_new }} new, {{ a.snap_changed }} changed, {{ a.snap_unchanged }} unchanged, {{ a.snap_skipped }} skipped ·
+        Transactions: {{ a.tx_new }} new, {{ a.tx_duplicate }} duplicate</p>
+      <details {{ 'open' if not a.suggested_id }}><summary>Owners for a new account</summary>{{ owner_fields(persons, 'a' ~ a.index ~ '_') }}</details>
+    </div>
+    {% endfor %}
+    <button class="btn primary">Confirm import</button>
+    <button class="btn" hx-post="/import/{{ pv.import_row.id }}/discard" hx-target="closest section" hx-swap="innerHTML">Discard</button>
+  </form>
+  {% endif %}
+</section>
+{% endfor %}

@@ -1,0 +1,16 @@
+{% macro owner_fields(persons, prefix, owners={}) %}
+<fieldset class="owners"><legend>Owners (shares sum to 100%)</legend>
+{% if not persons %}<span class="muted">Add persons in Settings first.</span>{% endif %}
+{% for p in persons %}
+  <label class="owner"><input type="checkbox" name="{{ prefix }}own_{{ p.id }}" {{ 'checked' if p.id in owners or (not owners and persons|length == 1) }}>
+    <span class="dot" style="background:{{ p.color }}"></span>{{ p.name }}
+    <input type="number" step="0.01" min="0" max="100" name="{{ prefix }}share_{{ p.id }}"
+      value="{{ ((owners[p.id] * 100)|round(2)) if p.id in owners else (100 if persons|length == 1 else '') }}"> %</label>
+{% endfor %}
+</fieldset>
+{% endmacro %}
+
+{% macro chart(id, kind, data) %}
+<div class="chart"><canvas id="{{ id }}" data-kind="{{ kind }}"></canvas></div>
+<script type="application/json" id="{{ id }}-data">{{ data|tojson }}</script>
+{% endmacro %}

@@ -1,0 +1,37 @@
+{% extends "base.html" %}
+{% block title %}Settings · swisswealth{% endblock %}
+{% block content %}
+<h1>Settings</h1>
+<section class="card"><h2>Persons</h2>
+{% for p in persons %}
+<div class="person">
+  <form method="post" action="/settings/persons/save" class="form inline">
+    <input type="hidden" name="pid" value="{{ p.id }}">
+    <label>Name <input name="name" value="{{ p.name }}" required></label>
+    <label>Color <input type="color" name="color" value="{{ p.color }}"></label>
+    <label>Birth year <input name="birth_year" size="6" value="{{ p.birth_year or '' }}"></label>
+    <button class="btn">Save</button>
+  </form>
+  <form method="post" action="/settings/persons/{{ p.id }}/ibkr" class="form inline">
+    <label>IBKR Flex token <input type="password" name="token" autocomplete="off" placeholder="{{ 'configured – leave blank to keep' if p.ibkr_token_enc else 'not set' }}"></label>
+    <label>Query ID <input name="query_id" size="12" value="{{ p.ibkr_query_id or '' }}"></label>
+    {% if p.ibkr_token_enc %}<span class="badge ok">configured ✓</span>{% endif %}
+    <button class="btn">Save IBKR</button>
+  </form>
+  <div class="form inline">
+    {% if has_ibkr %}
+    <form method="post" action="/settings/persons/{{ p.id }}/fetch"><button class="btn">Fetch IBKR now</button></form>
+    {% else %}<span class="muted">IBKR sync: not installed</span>{% endif %}
+    <form method="post" action="/settings/persons/{{ p.id }}/delete" onsubmit="return confirm('Delete person?')"><button class="btn danger small">Delete</button></form>
+  </div>
+</div>
+{% else %}<p class="muted">No persons yet.</p>{% endfor %}
+<h3>Add person</h3>
+<form method="post" action="/settings/persons/save" class="form inline">
+  <label>Name <input name="name" required></label>
+  <label>Color <input type="color" name="color" value="#2563eb"></label>
+  <label>Birth year <input name="birth_year" size="6"></label>
+  <button class="btn primary">Add</button>
+</form></section>
+<section class="card"><h2>Export</h2><p><a class="btn" href="/export/snapshots.csv">Download snapshots.csv</a> <a class="btn" href="/history.csv">Download history.csv</a></p></section>
+{% endblock %}

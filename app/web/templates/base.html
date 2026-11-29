@@ -1,0 +1,32 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>{% block title %}swisswealth{% endblock %}</title>
+<link rel="stylesheet" href="/static/app.css">
+<script src="/static/vendor/htmx.min.js" defer></script>
+<script src="/static/vendor/chart.umd.min.js" defer></script>
+<script src="/static/app.js" defer></script>
+</head>
+<body>
+<header class="top">
+  <a class="brand" href="/">swisswealth</a>
+  <nav>
+    {% for href, label, key in [("/", "Dashboard", "dashboard"), ("/history", "History", "history"), ("/accounts", "Accounts", "accounts"), ("/import", "Import", "import"), ("/settings", "Settings", "settings")] %}
+    <a href="{{ href }}" class="{{ 'active' if page == key }}">{{ label }}</a>
+    {% endfor %}
+  </nav>
+  <form method="get" class="switcher">
+    <select name="p" data-autosubmit aria-label="View">
+      <option value="" {{ 'selected' if scope is none }}>Household</option>
+      {% for p in persons %}<option value="{{ p.id }}" {{ 'selected' if scope == p.id }}>{{ p.name }}</option>{% endfor %}
+    </select>
+  </form>
+</header>
+<main>
+{% if msg %}<div class="flash">{{ msg }}</div>{% endif %}
+{% block content %}{% endblock %}
+</main>
+</body>
+</html>
