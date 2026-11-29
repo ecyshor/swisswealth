@@ -1,0 +1,76 @@
+{% extends "base.html" %}
+{% from "_macros.html" import chart %}
+{% block title %}{{ acc.name }} · swisswealth{% endblock %}
+{% block content %}
+{% set here = '/accounts/' ~ acc.id %}
+<p class="muted"><a href="/accounts">&larr; Accounts</a></p>
+<h1>{{ acc.name }}{% if not acc.active %} <span class="badge warn">inactive</span>{% endif %}</h1>
+<p class="muted">{{ acc.provider }} · {{ PILLARS.get(acc.pillar, acc.pillar) }} · {{ acc.currency }}{% if acc.external_ref %} · {{ acc.external_ref }}{% endif %}</p>
+<p>{% for o in acc.owners %}<span class="chip"><span class="dot" style="background:{{ pmap[o.person_id].color }}"></span>{{ pmap[o.person_id].name }} {{ (o.share*100)|round(1) }}%</span>{% else %}<span class="muted">no owners</span>{% endfor %}</p>
+{% if scope_person %}<p class="muted">Values show {{ scope_person.name }}'s share ({{ (share*100)|round(1) }}%).</p>{% endif %}
+
+<section class="hero">
+  <div class="total"><span class="label">Latest value (CHF)</span><span class="big">{{ latest_value|chf }}</span>
+    <small class="muted">{% if latest %}as of {{ latest.date }}{% else %}no snapshots yet{% endif %}</small></div>
+  <div class="deltas">
+    {% for key, label in [('1m', '1 month'), ('ytd', 'YTD'), ('1y', '1 year')] %}
+    {% set c = ch[key] if ch else none %}
+    <div class="delta"><span class="label">{{ label }}</span>
+      {% if c %}<span class="{{ c.chf|sign }}">{{ c.chf|signed }} <small>{{ c.pct|pct }}</small></span>{% else %}<span class="muted">–</span>{% endif %}
+    </div>
+    {% endfor %}
+  </div>
+</section>
+
+<div class="toolbar">
+  <div class="seg">{% for r in ranges %}<a href="{{ here }}?range={{ r }}{{ '&daily=1' if daily }}" class="{{ 'active' if r == rng }}">{{ r|upper if r != 'all' else 'All' }}</a>{% endfor %}</div>
+  {% if dense or daily %}
+  <div class="seg"><a href="{{ here }}?range={{ rng }}" class="{{ 'active' if not daily }}">Month-end</a><a href="{{ here }}?range={{ rng }}&daily=1" class="{{ 'active' if daily }}">Daily</a></div>
+  {% endif %}
+</div>
+
+{% if acct_chart.labels %}
+<section class="card"><h2>Value (CHF){% if daily %} <small class="muted">daily snapshots</small>{% endif %}</h2>{{ chart('c-acct', 'account', acct_chart) }}
+  <p class="muted">Dashed, lighter segments are estimated months (interpolated or carried forward); hover for the source.{% if acct_chart.projection %} The dashed line is a projection.{% endif %}</p></section>
+{% if bars.labels %}
+<section class="card"><h2>Month-over-month change (CHF)</h2>{{ chart('c-acct-delta', 'delta', bars) }}</section>
+{% endif %}
+{% else %}
+<section class="card"><p class="muted">No history yet for this account.</p></section>
+{% endif %}
+
+<section class="card"><h2>Months</h2><div class="scroll"><table>
+<thead><tr><th>Month</th><th class="num">Value CHF</th><th class="num">Δ CHF</th><th class="num">Δ %</th><th>Estimated</th><th>Source</th></tr></thead>
+<tbody>
+{% for m in months %}
+<tr><td>{{ m.month.strftime('%Y-%m') }}</td><td class="num {{ 'est' if m.estimated }}">{{ m.value|chf }}</td>
+<td class="num {{ m.delta|sign }}">{{ m.delta|signed }}</td><td class="num {{ m.delta|sign }}">{{ m.pct|pct }}</td>
+<td>{% if m.estimated %}<span class="badge warn">estimated</span>{% endif %}</td><td class="muted">{{ m.note }}</td></tr>
+{% else %}<tr><td colspan="6" class="muted">No months.</td></tr>{% endfor %}
+</tbody></table></div></section>
+
+<section class="card"><h2>Snapshots ({{ snap_total }})</h2>
+  <form method="post" action="/accounts/{{ acc.id }}/snapshot" class="form inline">
+    <input type="hidden" name="next" value="{{ here }}">
+    <label>Date <input type="date" name="date" value="{{ today }}" required></label>
+    <label>Value <input name="value" required inputmode="decimal"></label>
+    <label>Currency <input name="currency" size="4" value="{{ acc.currency }}"></label>
+    <button class="btn">Add manual snapshot</button></form>
+  <div class="scroll"><table><thead><tr><th>Date</th><th>Kind</th><th>Source</th><th>Import file</th><th class="num">Native</th><th class="num">CHF</th><th></th></tr></thead><tbody>
+  {% for s, fname in snap_rows %}<tr><td>{{ s.date }}</td><td>{{ s.kind }}</td><td>{{ s.source }}</td><td class="muted">{{ fname or '' }}</td>
+  <td class="num">{{ s.value_native|chf }} {{ acc.currency }}</td><td class="num">{{ s.value_chf|chf }}</td>
+  <td><form method="post" action="/snapshots/{{ s.id }}/delete"><input type="hidden" name="next" value="{{ here }}"><button class="btn small danger">Delete</button></form></td></tr>
+  {% else %}<tr><td colspan="7" class="muted">No snapshots.</td></tr>{% endfor %}
+  </tbody></table></div>
+  <p class="muted">Snapshot values are for the whole account, regardless of the selected person.
+  {% if snap_total > snap_rows|length %}Showing the latest {{ snap_rows|length }}. <a href="{{ here }}?range={{ rng }}{{ '&daily=1' if daily }}&snaps=all">Show all {{ snap_total }}</a>{% elif show_all and snap_total > 50 %}<a href="{{ here }}?range={{ rng }}{{ '&daily=1' if daily }}">Show latest only</a>{% endif %}</p>
+</section>
+
+{% if txs %}
+<section class="card"><h2>Transactions <small class="muted">last {{ txs|length }}</small></h2><div class="scroll"><table>
+<thead><tr><th>Date</th><th>Description</th><th class="num">Amount</th><th class="num">Balance after</th></tr></thead><tbody>
+{% for t in txs %}<tr><td>{{ t.date }}</td><td>{{ t.description }}</td><td class="num {{ t.amount|sign }}">{{ t.amount|signed }} {{ t.currency }}</td>
+<td class="num">{{ t.balance_after|chf if t.balance_after is not none else '–' }}</td></tr>{% endfor %}
+</tbody></table></div></section>
+{% endif %}
+{% endblock %}

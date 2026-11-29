@@ -35,6 +35,31 @@
       cfg = { type: "doughnut", data: { labels: d.labels, datasets: [{ data: d.values,
         backgroundColor: d.labels.map(function (_, i) { return PALETTE[i % PALETTE.length]; }), borderWidth: 0 }] },
         options: { responsive: true, maintainAspectRatio: false, plugins: { tooltip: tooltipNum, legend: { position: "bottom", labels: { color: tick.color } } } } };
+    } else if (kind === "account") {
+      var est = d.estimated || [];
+      var estAt = function (i) { return !!est[i]; };
+      var sets = [{ label: "Value", data: d.values, borderColor: "#2563eb", backgroundColor: "#2563eb33", fill: true,
+        borderWidth: 2, tension: 0.1, spanGaps: false,
+        pointRadius: d.daily ? 0 : 3,
+        pointBackgroundColor: function (c) { return estAt(c.dataIndex) ? "#93b4f5" : "#2563eb"; },
+        pointBorderColor: function (c) { return estAt(c.dataIndex) ? "#93b4f5" : "#2563eb"; },
+        segment: { borderDash: function (c) { return estAt(c.p1DataIndex) ? [6, 4] : undefined; },
+          borderColor: function (c) { return estAt(c.p1DataIndex) ? "#93b4f5" : undefined; } } }];
+      if (d.projection && d.projection.length) {
+        sets.push({ label: "Projection", data: d.projection, borderColor: "#d97706", borderDash: [4, 4], fill: false,
+          pointRadius: 3, borderWidth: 1.5, spanGaps: true });
+      }
+      cfg = { type: "line", data: { labels: d.labels, datasets: sets },
+        options: { responsive: true, maintainAspectRatio: false, interaction: { mode: "index", intersect: false },
+          scales: { x: { ticks: Object.assign({ maxTicksLimit: 10 }, tick), grid: grid },
+            y: { ticks: Object.assign({ callback: fmt }, tick), grid: grid } },
+          plugins: { legend: { display: sets.length > 1, labels: { color: tick.color } },
+            tooltip: { callbacks: { label: tooltipNum.callbacks.label,
+              afterLabel: function (c) {
+                if (c.datasetIndex !== 0) return "";
+                var note = (d.notes || [])[c.dataIndex];
+                return (estAt(c.dataIndex) ? "estimated" : "") + (note ? (estAt(c.dataIndex) ? ": " : "") + note : "");
+              } } } } } };
     } else if (kind === "delta") {
       cfg = { type: "bar", data: { labels: d.labels, datasets: [{ label: "Δ CHF", data: d.values,
         backgroundColor: d.values.map(function (v) { return v >= 0 ? "#16a34a" : "#dc2626"; }) }] },

@@ -35,7 +35,7 @@
 <thead><tr><th>Account</th><th>Provider</th><th>Pillar</th><th class="num">Value CHF</th><th>As of</th></tr></thead>
 <tbody>
 {% for r in totals.rows %}
-<tr><td>{{ r.account.name }}{% if r.share != 1 %} <small class="muted">({{ (r.share*100)|round(0)|int }}%)</small>{% endif %}</td>
+<tr><td><a href="/accounts/{{ r.account.id }}">{{ r.account.name }}</a>{% if r.share != 1 %} <small class="muted">({{ (r.share*100)|round(0)|int }}%)</small>{% endif %}</td>
 <td>{{ r.account.provider }}</td><td>{{ PILLARS.get(r.account.pillar, r.account.pillar) }}</td>
 <td class="num">{{ r.value|chf }}</td>
 <td>{{ r.date or '–' }} {% if r.stale %}<span class="badge warn">stale</span>{% endif %}</td></tr>

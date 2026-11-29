@@ -83,17 +83,9 @@ def current_totals(session: Session, scope: int | None = None, today: date | Non
     return t
 
 
-def changes(session: Session, scope: int | None = None, today: date | None = None) -> dict[str, dict | None]:
-    """Delta vs 1M ago, start of year (Dec of last year) and 1Y ago, from MonthlyValue.
-
-    The current value is the latest monthly total; reference months are relative to it.
-    """
-    rows = series(session, scope)
-    if not rows:
-        return {"1m": None, "ytd": None, "1y": None}
-    by = {r["month"]: r["total"] for r in rows}
-    cur_month = rows[-1]["month"]
-    cur = rows[-1]["total"]
+def deltas(by: dict[date, Decimal], cur_month: date) -> dict[str, dict | None]:
+    """Delta of by[cur_month] vs 1M ago, start of year (Dec of last year) and 1Y ago."""
+    cur = by[cur_month]
 
     def delta(ref: date) -> dict | None:
         ref = month_start(ref)
@@ -108,3 +100,14 @@ def changes(session: Session, scope: int | None = None, today: date | None = Non
         "ytd": delta(date(cur_month.year - 1, 12, 1)),
         "1y": delta(add_months(cur_month, -12)),
     }
+
+
+def changes(session: Session, scope: int | None = None, today: date | None = None) -> dict[str, dict | None]:
+    """Delta vs 1M ago, start of year (Dec of last year) and 1Y ago, from MonthlyValue.
+
+    The current value is the latest monthly total; reference months are relative to it.
+    """
+    rows = series(session, scope)
+    if not rows:
+        return {"1m": None, "ytd": None, "1y": None}
+    return deltas({r["month"]: r["total"] for r in rows}, rows[-1]["month"])
