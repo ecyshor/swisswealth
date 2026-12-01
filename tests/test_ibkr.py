@@ -188,13 +188,13 @@ def test_sync_person(session, monkeypatch):
     got = {}
 
     def fake(token, query_id, from_date=None, to_date=None, **kw):
-        got.update(token=token, query_id=query_id, from_date=from_date)
+        got.update(token=token, query_id=query_id, from_date=from_date, to_date=to_date)
         return flex_xml()
 
     monkeypatch.setattr(ibkr_client, "fetch_statement", fake)
     msg = ibkr_sync.sync_person(p.id)
     assert "snap_new=5" in msg and "accounts_created=1" in msg
-    assert got["token"] == "secret" and got["query_id"] == "42" and got["from_date"] is None
+    assert got["token"] == "secret" and got["query_id"] == "42" and got["from_date"] is None and got["to_date"] is None
 
     session.expire_all()
     acc = session.execute(select(Account).where(Account.external_ref == "U0000001")).scalar_one()
@@ -208,6 +208,8 @@ def test_sync_person(session, monkeypatch):
     msg2 = ibkr_sync.sync_person(p.id)
     assert "snap_new" not in msg2 and "accounts_created" not in msg2
     assert got["from_date"] == date(2024, 1, 5) - timedelta(days=30)
+    # to_date should be from_date + 365 days (or today if smaller, but flex_xml uses 2024 dates)
+    assert got["to_date"] == got["from_date"] + timedelta(days=365)
     assert len(session.execute(select(Account)).scalars().all()) == 1
 
 
@@ -245,3 +247,72 @@ def test_scheduler_disabled_by_env(monkeypatch):
         assert s.running and s.get_job("ibkr_sync") is not None
     finally:
         stop_scheduler(s)
+
+
+def test_fetch_statement_only_from_date_fills_to_date():
+    """When only from_date is provided, to_date should be set to today."""
+    seen = []
+
+    def handler(req: httpx.Request) -> httpx.Response:
+        seen.append(req)
+        if req.url.path.endswith("SendRequest"):
+            return httpx.Response(200, content=XML_OK_SEND)
+        return httpx.Response(200, content=flex_xml())
+
+    from_date = date(2024, 1, 1)
+    ibkr_client.fetch_statement("tok", "42", from_date=from_date, client=_client(handler))
+    q = dict(seen[0].url.params)
+    # to_date should be today, from_date should be the provided date
+    assert "fd" in q
+    assert "td" in q
+    assert q["fd"] == "20240101"
+    # td should be today's date in yyyyMMdd format
+    assert q["td"] == date.today().strftime("%Y%m%d")
+
+
+def test_fetch_statement_only_to_date_fills_from_date():
+    """When only to_date is provided, from_date should be set to to_date - 365 days."""
+    seen = []
+
+    def handler(req: httpx.Request) -> httpx.Response:
+        seen.append(req)
+        if req.url.path.endswith("SendRequest"):
+            return httpx.Response(200, content=XML_OK_SEND)
+        return httpx.Response(200, content=flex_xml())
+
+    to_date = date(2024, 12, 31)
+    ibkr_client.fetch_statement("tok", "42", to_date=to_date, client=_client(handler))
+    q = dict(seen[0].url.params)
+    # from_date should be to_date - 365 days
+    assert "fd" in q
+    assert "td" in q
+    assert q["td"] == "20241231"
+    expected_from = to_date - timedelta(days=365)
+    assert q["fd"] == expected_from.strftime("%Y%m%d")
+
+
+def test_sync_person_incremental_sets_both_dates(session, monkeypatch):
+    """In incremental mode, sync_person should set both from_date and to_date."""
+    p = add_person(session, "Max Muster")
+    p.ibkr_token_enc, p.ibkr_query_id = crypto.encrypt("secret"), "42"
+    session.commit()
+    got = {}
+
+    def fake(token, query_id, from_date=None, to_date=None, **kw):
+        got.update(token=token, query_id=query_id, from_date=from_date, to_date=to_date)
+        return flex_xml()
+
+    monkeypatch.setattr(ibkr_client, "fetch_statement", fake)
+    # First run: no existing snapshots, both dates should be None
+    ibkr_sync.sync_person(p.id)
+    assert got["from_date"] is None and got["to_date"] is None
+
+    session.expire_all()
+    # The first run imported data with snapshots dated in flex_xml (2023-12-29 to 2024-01-05)
+    # Second run: incremental mode should set both dates based on newest snapshot
+    ibkr_sync.sync_person(p.id)
+    # from_date should be newest snapshot (2024-01-05) - 30 days
+    expected_from = date(2024, 1, 5) - timedelta(days=30)
+    assert got["from_date"] == expected_from
+    # to_date should be min(today, from_date + 365)
+    assert got["to_date"] == min(date.today(), expected_from + timedelta(days=365))

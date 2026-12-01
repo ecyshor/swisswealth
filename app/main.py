@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import logging
 from collections.abc import AsyncIterator
 from contextlib import asynccontextmanager
 from pathlib import Path
@@ -17,6 +18,15 @@ def create_app() -> FastAPI:
     @asynccontextmanager
     async def lifespan(_app: FastAPI) -> AsyncIterator[None]:
         db.init_engine()
+        # Configure app logger: emit INFO to stderr with timestamp/level/name format
+        # propagate=False to avoid duplicating uvicorn's own handlers
+        app_logger = logging.getLogger("app")
+        if not app_logger.handlers:
+            handler = logging.StreamHandler()
+            handler.setFormatter(logging.Formatter("%(asctime)s %(levelname)s %(name)s: %(message)s"))
+            app_logger.addHandler(handler)
+            app_logger.setLevel(logging.INFO)
+            app_logger.propagate = False
         sched = start_scheduler()
         try:
             yield
