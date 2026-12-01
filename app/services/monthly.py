@@ -8,7 +8,7 @@ from dataclasses import dataclass
 from datetime import date
 from decimal import Decimal
 
-from sqlalchemy import delete, select
+from sqlalchemy import delete, func, select
 from sqlalchemy.orm import Session
 
 from app.models import Account, MonthlyValue, Snapshot, Transaction, to_chf
@@ -182,20 +182,42 @@ def to_chf_safe(session: Session, amount: Decimal, ccy: str, on: date) -> Decima
         return Decimal(amount)
 
 
+def _rebuild_one(session: Session, acc: Account, today: date) -> None:
+    session.execute(delete(MonthlyValue).where(MonthlyValue.account_id == acc.id))
+    for p in _compute(session, acc, today):
+        session.add(
+            MonthlyValue(
+                account_id=acc.id, month=p.month, value_chf=p.value, cash_chf=p.cash,
+                estimated=p.estimated, source_note=p.note,
+            )
+        )
+
+
 def rebuild_monthly(session: Session, account_ids: Iterable[int] | None = None, today: date | None = None) -> None:
     today = today or date.today()
+    target_month = month_start(today)
+    ids = None if account_ids is None else set(account_ids)
     q = select(Account)
-    if account_ids is not None:
-        q = q.where(Account.id.in_(list(account_ids)))
+    if ids is not None:
+        q = q.where(Account.id.in_(ids))
     for acc in session.execute(q).scalars().all():
-        session.execute(delete(MonthlyValue).where(MonthlyValue.account_id == acc.id))
-        for p in _compute(session, acc, today):
-            session.add(
-                MonthlyValue(
-                    account_id=acc.id, month=p.month, value_chf=p.value, cash_chf=p.cash,
-                    estimated=p.estimated, source_note=p.note,
-                )
+        _rebuild_one(session, acc, today)
+    # Ensure all accounts cover the same latest month for series()/changes() to work correctly
+    if ids is not None:
+        # Find stale accounts (no rows or max month < target_month) not in ids with a single query
+        stale_rows = session.execute(
+            select(Account.id)
+            .outerjoin(MonthlyValue, MonthlyValue.account_id == Account.id)
+            .group_by(Account.id)
+            .having(
+                Account.id.notin_(ids),
+                func.max(MonthlyValue.month).is_(None) | (func.max(MonthlyValue.month) < target_month),
             )
+        ).scalars().all()
+        for acc_id in stale_rows:
+            acc = session.get(Account, acc_id)
+            if acc is not None:
+                _rebuild_one(session, acc, today)
     session.commit()
 
 
