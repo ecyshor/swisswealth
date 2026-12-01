@@ -195,3 +195,47 @@ def test_monthly_continuity_60_months(session):
     rows = series(session, None)
     assert rows[0]["delta"] is None and rows[1]["delta"] is not None
     assert not session.query(Transaction).count()
+
+
+def test_rebuild_monthly_cross_account_cache_consistency(session):
+    """Regression: when rebuilding one account, ensure other accounts with stale cache are also rebuilt.
+    
+    This prevents series() from treating the latest month as having only the rebuilt accounts,
+    which would cause changes() to report huge negative deltas.
+    """
+    from app.models import MonthlyValue
+    
+    # Create two accounts with November snapshots
+    acc_a = add_account(session, "Account A", {})
+    acc_b = add_account(session, "Account B", {})
+    add_snap(session, acc_a, date(2024, 11, 30), "10000")
+    add_snap(session, acc_b, date(2024, 11, 30), "20000")
+    session.commit()
+    
+    # Rebuild all accounts for November
+    rebuild_monthly(session, today=date(2024, 11, 15))
+    
+    # Verify both have November rows
+    nov_rows = session.query(MonthlyValue).filter(MonthlyValue.month == date(2024, 11, 1)).all()
+    assert len(nov_rows) == 2
+    
+    # Add December snapshot to account A only
+    add_snap(session, acc_a, date(2024, 12, 31), "11000")
+    session.commit()
+    
+    # Rebuild only account A for December
+    rebuild_monthly(session, [acc_a.id], today=date(2024, 12, 1))
+    
+    # Verify account B now also has a December row (carried forward)
+    dec_rows = session.query(MonthlyValue).filter(MonthlyValue.month == date(2024, 12, 1)).all()
+    assert len(dec_rows) == 2, f"Expected 2 December rows, got {len(dec_rows)}"
+    
+    dec_by_acc = {r.account_id: r for r in dec_rows}
+    assert dec_by_acc[acc_a.id].value_chf == D("11000")
+    assert dec_by_acc[acc_b.id].value_chf == D("20000")  # carried forward
+    assert dec_by_acc[acc_b.id].estimated is True
+    
+    # Verify changes() reports only A's change (1000), not minus B's value
+    ch = changes(session, None, today=date(2024, 12, 1))
+    assert ch["1m"] is not None, "Expected 1m change to be available"
+    assert ch["1m"]["chf"] == D("1000"), f"Expected change of 1000, got {ch['1m']['chf']}"
