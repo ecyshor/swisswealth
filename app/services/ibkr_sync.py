@@ -135,7 +135,9 @@ def sync_person(
             return f"{windows} window(s) fetched, {_fmt(total)}; stopped: {reason}"
 
         if from_date is None and to_date is None:
-            # incremental: re-fetch from 30 days before the newest stored API snapshot of this person
+            # incremental: if we have a newest snapshot, fetch from 30 days before it up to
+            # min(today, from_date + 365 days) to catch up one window per run without gaps.
+            # If no snapshot exists, leave both None to use the query's default period.
             newest = session.execute(
                 select(Snapshot.date)
                 .join(Account, Account.id == Snapshot.account_id)
@@ -146,6 +148,7 @@ def sync_person(
             ).scalar_one_or_none()
             if newest is not None:
                 from_date = newest - timedelta(days=30)
+                to_date = min(date.today(), from_date + timedelta(days=365))
 
         data = ibkr_client.fetch_statement(token, query_id, from_date, to_date)
         return _fmt(_import_statement(session, person_id, data))

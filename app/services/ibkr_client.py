@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 import time
-from datetime import date
+from datetime import date, timedelta
 
 import httpx
 from lxml import etree
@@ -44,14 +44,20 @@ def fetch_statement(
     sleep=time.sleep,
 ) -> bytes:
     """Request a Flex statement and poll until ready. Returns the raw FlexQueryResponse XML."""
+    # If exactly one of from_date/to_date is given, fill the other
+    # IBKR requires both or neither
+    if from_date is None and to_date is not None:
+        from_date = to_date - timedelta(days=365)
+    elif from_date is not None and to_date is None:
+        to_date = date.today()
+
     own = client is None
     http = client or httpx.Client(timeout=30.0)
     headers = {"User-Agent": USER_AGENT}
     try:
         params = {"t": token, "q": query_id, "v": "3"}
-        if from_date:
+        if from_date is not None and to_date is not None:
             params["fd"] = from_date.strftime("%Y%m%d")
-        if to_date:
             params["td"] = to_date.strftime("%Y%m%d")
         r = http.get(f"{BASE}/SendRequest", params=params, headers=headers)
         r.raise_for_status()
