@@ -49,7 +49,7 @@ def fetch_statement(
     if from_date is None and to_date is not None:
         from_date = to_date - timedelta(days=365)
     elif from_date is not None and to_date is None:
-        to_date = date.today()
+        to_date = date.today() - timedelta(days=1)
 
     own = client is None
     http = client or httpx.Client(timeout=30.0)

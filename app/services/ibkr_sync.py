@@ -101,7 +101,7 @@ def sync_person(
 
         if years:
             total: Counter = Counter()
-            windows, end, misses = 0, date.today(), 0
+            windows, end, misses = 0, date.today() - timedelta(days=1), 0
             reason = ""
             n_windows = max(1, int(years))
             for i in range(n_windows):
@@ -136,7 +136,8 @@ def sync_person(
 
         if from_date is None and to_date is None:
             # incremental: if we have a newest snapshot, fetch from 30 days before it up to
-            # min(today, from_date + 365 days) to catch up one window per run without gaps.
+            # min(yesterday, from_date + 365 days) to catch up one window per run without gaps.
+            # IBKR has no statement for the current day.
             # If no snapshot exists, leave both None to use the query's default period.
             newest = session.execute(
                 select(Snapshot.date)
@@ -148,7 +149,10 @@ def sync_person(
             ).scalar_one_or_none()
             if newest is not None:
                 from_date = newest - timedelta(days=30)
-                to_date = min(date.today(), from_date + timedelta(days=365))
+                to_date = min(date.today() - timedelta(days=1), from_date + timedelta(days=365))
+                # Ensure from_date <= to_date (edge case: newest snapshot is very recent)
+                if from_date > to_date:
+                    from_date = to_date
 
         data = ibkr_client.fetch_statement(token, query_id, from_date, to_date)
         return _fmt(_import_statement(session, person_id, data))

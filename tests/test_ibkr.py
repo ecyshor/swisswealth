@@ -208,7 +208,7 @@ def test_sync_person(session, monkeypatch):
     msg2 = ibkr_sync.sync_person(p.id)
     assert "snap_new" not in msg2 and "accounts_created" not in msg2
     assert got["from_date"] == date(2024, 1, 5) - timedelta(days=30)
-    # to_date should be from_date + 365 days (or today if smaller, but flex_xml uses 2024 dates)
+    # to_date should be from_date + 365 days (or yesterday if smaller, but flex_xml uses 2024 dates)
     assert got["to_date"] == got["from_date"] + timedelta(days=365)
     assert len(session.execute(select(Account)).scalars().all()) == 1
 
@@ -250,7 +250,7 @@ def test_scheduler_disabled_by_env(monkeypatch):
 
 
 def test_fetch_statement_only_from_date_fills_to_date():
-    """When only from_date is provided, to_date should be set to today."""
+    """When only from_date is provided, to_date should be set to yesterday."""
     seen = []
 
     def handler(req: httpx.Request) -> httpx.Response:
@@ -262,12 +262,12 @@ def test_fetch_statement_only_from_date_fills_to_date():
     from_date = date(2024, 1, 1)
     ibkr_client.fetch_statement("tok", "42", from_date=from_date, client=_client(handler))
     q = dict(seen[0].url.params)
-    # to_date should be today, from_date should be the provided date
+    # to_date should be yesterday, from_date should be the provided date
     assert "fd" in q
     assert "td" in q
     assert q["fd"] == "20240101"
-    # td should be today's date in yyyyMMdd format
-    assert q["td"] == date.today().strftime("%Y%m%d")
+    # td should be yesterday's date in yyyyMMdd format
+    assert q["td"] == (date.today() - timedelta(days=1)).strftime("%Y%m%d")
 
 
 def test_fetch_statement_only_to_date_fills_from_date():
@@ -314,5 +314,24 @@ def test_sync_person_incremental_sets_both_dates(session, monkeypatch):
     # from_date should be newest snapshot (2024-01-05) - 30 days
     expected_from = date(2024, 1, 5) - timedelta(days=30)
     assert got["from_date"] == expected_from
-    # to_date should be min(today, from_date + 365)
-    assert got["to_date"] == min(date.today(), expected_from + timedelta(days=365))
+    # to_date should be min(yesterday, from_date + 365)
+    assert got["to_date"] == min(date.today() - timedelta(days=1), expected_from + timedelta(days=365))
+
+
+def test_sync_person_history_first_window_ends_yesterday(session, monkeypatch):
+    """In history mode, the first window must end on yesterday."""
+    p = add_person(session, "Max Muster")
+    p.ibkr_token_enc, p.ibkr_query_id = crypto.encrypt("secret"), "42"
+    session.commit()
+    calls = []
+
+    def fake(token, query_id, from_date=None, to_date=None, **kw):
+        calls.append((from_date, to_date))
+        return flex_xml()
+
+    monkeypatch.setattr(ibkr_client, "fetch_statement", fake)
+    # Run with years=1 to trigger history mode
+    ibkr_sync.sync_person(p.id, years=1)
+    # First call should have to_date = yesterday
+    assert len(calls) >= 1
+    assert calls[0][1] == date.today() - timedelta(days=1)
