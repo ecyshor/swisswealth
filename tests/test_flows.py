@@ -254,7 +254,7 @@ def test_account_page_with_flows(flow_client):
 def test_dashboard_and_summary_with_flows(flow_client):
     c, acc, p = flow_client
     html = c.get("/").text
-    assert "Investments YTD" in html and "IBKR, VIAC" in html and "https://" not in html
+    assert "Investments this year" in html and "IBKR, VIAC" in html and "https://" not in html
     assert c.get("/", params={"p": p.id}).status_code == 200
     j = c.get("/api/summary").json()
     assert set(j["investments"]) == {"ytd", "1y"}

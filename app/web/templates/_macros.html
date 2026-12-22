@@ -10,7 +10,15 @@
 </fieldset>
 {% endmacro %}
 
-{% macro chart(id, kind, data) %}
-<div class="chart"><canvas id="{{ id }}" data-kind="{{ kind }}"></canvas></div>
+{% macro chart(id, kind, data, label) %}
+<div class="chart"><canvas id="{{ id }}" data-kind="{{ kind }}" role="img" aria-label="{{ label }}"></canvas></div>
 <script type="application/json" id="{{ id }}-data">{{ data|tojson }}</script>
+{% endmacro %}
+
+{% macro breakdown(title, rows) %}
+<h3>{{ title }}</h3>
+<div class="bar" aria-hidden="true">{% for r in rows %}{% if r.value > 0 %}<span style="flex-grow:{{ r.value }};background:{{ r.color|css_color }}"></span>{% endif %}{% endfor %}</div>
+<ul class="bdrows">
+{% for r in rows %}<li><span class="dot" style="background:{{ r.color|css_color }}"></span><span class="bdlabel">{{ r.label }}</span><span class="num">{{ r.value|chf }}</span><span class="num muted bdpct">{{ r.pct|pctu }}</span></li>{% else %}<li class="muted">No data.</li>{% endfor %}
+</ul>
 {% endmacro %}

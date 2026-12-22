@@ -11,14 +11,14 @@
   <form hx-post="/import/{{ pv.import_row.id }}/confirm" hx-target="closest section" hx-swap="innerHTML">
     {% for a in pv.accounts %}
     <div class="acct">
-      <h3>{{ a.parsed.name }} <small class="muted">{{ a.parsed.provider }} · {{ a.parsed.pillar }} · {{ a.parsed.currency }}{% if a.parsed.external_ref %} · {{ a.parsed.external_ref }}{% endif %}</small></h3>
+      <h3>{{ a.parsed.name }} <small class="muted">{{ a.parsed.provider|provider_name }}, {{ a.parsed.pillar }}, {{ a.parsed.currency }}{% if a.parsed.external_ref %}, {{ a.parsed.external_ref }}{% endif %}</small></h3>
       <label>Import into
         <select name="map_{{ a.index }}">
           <option value="new" {{ 'selected' if not a.suggested_id }}>New account</option>
           {% for c in a.candidates %}<option value="{{ c.id }}" {{ 'selected' if c.id == a.suggested_id }}>{{ c.name }}</option>{% endfor %}
           <option value="skip">Skip</option>
         </select></label>
-      <p class="muted">Snapshots: {{ a.snap_new }} new, {{ a.snap_changed }} changed, {{ a.snap_unchanged }} unchanged, {{ a.snap_skipped }} skipped ·
+      <p class="muted">Snapshots: {{ a.snap_new }} new, {{ a.snap_changed }} changed, {{ a.snap_unchanged }} unchanged, {{ a.snap_skipped }} skipped,
         Transactions: {{ a.tx_new }} new, {{ a.tx_duplicate }} duplicate</p>
       <details {{ 'open' if not a.suggested_id }}><summary>Owners for a new account</summary>{{ owner_fields(persons, 'a' ~ a.index ~ '_') }}</details>
     </div>

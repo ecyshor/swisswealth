@@ -13,8 +13,8 @@
 <header class="top">
   <a class="brand" href="/">swisswealth</a>
   <nav>
-    {% for href, label, key in [("/", "Dashboard", "dashboard"), ("/history", "History", "history"), ("/accounts", "Accounts", "accounts"), ("/import", "Import", "import"), ("/settings", "Settings", "settings")] %}
-    <a href="{{ href }}" class="{{ 'active' if page == key }}">{{ label }}</a>
+    {% for href, label, key in [("/", "Dashboard", "dashboard"), ("/savings", "Savings", "savings"), ("/history", "History", "history"), ("/accounts", "Accounts", "accounts"), ("/import", "Import", "import"), ("/settings", "Settings", "settings")] %}
+    <a href="{{ href }}" class="{{ 'active' if page == key }}"{% if page == key %} aria-current="page"{% endif %}>{{ label }}</a>
     {% endfor %}
   </nav>
   <form method="get" class="switcher">

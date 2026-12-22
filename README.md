@@ -14,11 +14,18 @@ Interactive Brokers sync, made with a read-only Flex token you create yourself.
   Swiss Life (pillar 2 / BVG pension funds) are imported automatically. Any other account can use the generic
   CSV import or manual snapshots.
 - **Swiss pillars.** Each account is tagged as free assets, pillar 3a, pillar 2, vested benefits or
-  liability. The dashboard splits net worth by pillar, by provider and into liquid vs. locked.
-- **Cash, securities, pension.** The dashboard has a "By type" card and the History page a stacked chart and a
+  liability. The dashboard splits net worth by type, by pillar, by provider and into available now vs. locked.
+- **Cash, securities, pension.** The dashboard has a "By type" breakdown and the History page a stacked chart and a
   "By type" table. Bank accounts are cash, VIAC / AXA / Swiss Life and pillar 3a / 2 / vested accounts are pension,
   and IBKR accounts are securities minus their cash balance (read from the Flex statement's `cash` field; re-run
   "Re-parse" in Settings to fill it for older imports). Override the type per account on the Accounts page.
+- **Savings.** The Savings page (`/savings`) and the dashboard show what you actually saved, per month and per
+  year: the change in the balance of your bank accounts and debts, plus net deposits into tracked investment
+  accounts (IBKR, VIAC). Moving money from the bank to your broker or pillar 3a is saving, never spending, and
+  market gains are not counted. Months that are missing a bank statement (balance carried forward) or are not
+  over yet are marked incomplete and left out of the totals; money in, money out and the savings rate are only
+  shown for months whose bookings fully explain the balance change. Caveat: for foreign-currency bank accounts
+  the balance change includes exchange-rate moves, which are not saving either.
 - **Month-over-month history.** The History page has one row per month: one column per account, the total,
   and the change in CHF and %. It includes yearly summary rows, a 1Y / 3Y / 5Y / all range picker and CSV
   export.

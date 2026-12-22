@@ -172,7 +172,7 @@ def client(session):
 
 def test_dashboard_history_api_render(client):
     r = client.get("/")
-    assert r.status_code == 200 and "By type" in r.text and 'id="c-class-data"' in r.text
+    assert r.status_code == 200 and "By type" in r.text and 'id="bd-type"' in r.text and "Securities" in r.text
     for view in ("accounts", "type"):
         r = client.get("/history", params={"view": view, "range": "all"})
         assert r.status_code == 200 and 'id="c-class-area-data"' in r.text
