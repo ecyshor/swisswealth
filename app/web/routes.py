@@ -33,6 +33,7 @@ from app.services.assetclass import CLASS_COLORS, CLASS_LABELS, CLASSES, asset_c
 from app.services.monthly import FLOW_PROVIDERS, month_end, rebuild_monthly, series
 from app.services.networth import changes, current_totals, deltas, latest_actual
 from app.services.performance import flow_items, flows_by_month, performance, performance_periods, tracks_flows
+from app.services.savings import SavingsYear, savings_months, savings_years, untracked_accounts
 
 router = APIRouter()
 templates = Jinja2Templates(directory=str(Path(__file__).parent / "templates"))
@@ -40,7 +41,12 @@ templates = Jinja2Templates(directory=str(Path(__file__).parent / "templates"))
 PILLARS = {"free": "Free assets", "3a": "Pillar 3a", "2": "Pillar 2 (BVG)", "vested": "Vested benefits",
            "liability": "Liability"}
 PROVIDERS = ["ibkr", "viac", "postfinance", "neon", "axa", "swisslife", "other"]
-PALETTE = ["#2563eb", "#16a34a", "#d97706", "#9333ea", "#dc2626", "#0891b2", "#be185d", "#65a30d"]
+PROVIDER_NAMES = {"ibkr": "IBKR", "viac": "VIAC", "postfinance": "PostFinance", "neon": "Neon", "axa": "AXA",
+                  "swisslife": "Swiss Life", "other": "Other"}
+# fixed colours per entity (CSS custom properties or hex), readable in light and dark mode
+PILLAR_COLORS = {"free": "--cash", "3a": "--pension", "2": "#b0762a", "vested": "#5b7a8c", "liability": "--neg"}
+PROVIDER_COLORS = {"ibkr": "#c0562f", "viac": "#2f8f83", "postfinance": "#c9a227", "neon": "#c2588f",
+                   "axa": "#a33b3b", "swisslife": "#4a6fa8", "other": "#8a8f98"}
 
 
 # ----------------------------------------------------------------- filters
@@ -67,13 +73,30 @@ def fmt_pct(v) -> str:
     return f"{'+' if v > 0 else ''}{v:.1f}%"
 
 
+def fmt_pct_unsigned(v) -> str:
+    if v is None:
+        return "–"
+    return f"{Decimal(v):.1f}%"
+
+
+def css_color(v) -> str:
+    """'--cash' -> 'var(--cash)' for inline styles; hex values pass through."""
+    s = str(v)
+    return f"var({s})" if s.startswith("--") else s
+
+
+def provider_name(v) -> str:
+    return PROVIDER_NAMES.get(str(v), str(v))
+
+
 def sign_class(v) -> str:
     if v is None or Decimal(v) == 0:
         return ""
     return "pos" if Decimal(v) > 0 else "neg"
 
 
-templates.env.filters.update(chf=fmt_chf, signed=fmt_signed, pct=fmt_pct, sign=sign_class)
+templates.env.filters.update(chf=fmt_chf, signed=fmt_signed, pct=fmt_pct, pctu=fmt_pct_unsigned, sign=sign_class,
+                             css_color=css_color, provider_name=provider_name)
 ASSET_CLASS_CHOICES = {"": "Automatic", **CLASS_LABELS}
 templates.env.globals.update(PILLARS=PILLARS, PROVIDERS=PROVIDERS, CLASS_LABELS=CLASS_LABELS,
                              ASSET_CLASS_CHOICES=ASSET_CLASS_CHOICES)
@@ -94,8 +117,11 @@ def _scope(request: Request, session: Session) -> int | None:
 def render(request: Request, session: Session, name: str, **ctx) -> HTMLResponse:
     persons = session.execute(select(Person).order_by(Person.id)).scalars().all()
     scope = _scope(request, session)
+    page = name.removesuffix(".html")
+    if page == "account":  # /accounts/<id> highlights the Accounts nav entry
+        page = "accounts"
     ctx.update(persons=persons, scope=scope, scope_person=next((p for p in persons if p.id == scope), None),
-               page=name.removesuffix(".html"), msg=request.query_params.get("msg"))
+               page=page, msg=request.query_params.get("msg"))
     resp = templates.TemplateResponse(request, name, ctx)
     if "p" in request.query_params:
         resp.set_cookie("p", str(scope or ""), max_age=365 * 86400, samesite="lax")
@@ -127,18 +153,59 @@ def parse_owners(form, prefix: str, persons: list[Person]) -> dict[int, Decimal]
     return owners
 
 
-def _color(i: int) -> str:
-    return PALETTE[i % len(PALETTE)]
-
-
 # --------------------------------------------------------------- dashboard
+
+
+def _savings_chart(ms) -> dict:
+    """Chart data for the 'savings' kind: stacked buckets plus the saved total per month."""
+    fmt = "%b" if len({m.month.year for m in ms}) == 1 else "%b %Y"
+    return {
+        "labels": [m.month.strftime(fmt) for m in ms],
+        "cash": [float(m.cash) for m in ms],
+        "securities": [float(m.securities) for m in ms],
+        "pension": [float(m.pension) for m in ms],
+        "saved": [float(m.saved) for m in ms],
+        "complete": [m.complete for m in ms],
+    }
+
+
+def _year_span(y: SavingsYear) -> str:
+    if y.first is None or y.last is None:
+        return "–"
+    if y.first == y.last:
+        return y.first.strftime("%b")
+    return f"{y.first.strftime('%b')} to {y.last.strftime('%b')}"
+
+
+def _default_year(years: list[SavingsYear]) -> int | None:
+    """Latest year with complete months; falls back to the last year with data."""
+    for y in reversed(years):
+        if y.count > 0:
+            return y.year
+    return years[-1].year if years else None
+
+
+def _year_chart_data(years: list[SavingsYear]) -> dict | None:
+    """'Saved per year' chart: only years with complete months, never faded; None if fewer than 2."""
+    ys = [y for y in years if y.count > 0]
+    if len(ys) < 2:
+        return None
+    return {
+        "labels": [str(y.year) for y in ys],
+        "cash": [float(y.cash) for y in ys],
+        "securities": [float(y.securities) for y in ys],
+        "pension": [float(y.pension) for y in ys],
+        "saved": [float(y.saved) for y in ys],
+        "complete": [True] * len(ys),
+    }
 
 
 @router.get("/", response_class=HTMLResponse)
 def dashboard(request: Request, session: Session = Depends(get_session)):
     scope = _scope(request, session)
-    totals = current_totals(session, scope)
-    ch = changes(session, scope)
+    today = date.today()
+    totals = current_totals(session, scope, today)
+    ch = changes(session, scope, today)
     rows = series(session, scope)
     labels = [r["month"].strftime("%Y-%m") for r in rows]
     datasets = []
@@ -152,34 +219,81 @@ def dashboard(request: Request, session: Session = Depends(get_session)):
             datasets.append({"label": p.name, "data": data, "color": p.color})
         rest = [float(r["total"] - a) for r, a in zip(rows, assigned, strict=True)]
         if any(abs(x) > 0.5 for x in rest):
-            datasets.append({"label": "Unassigned", "data": rest, "color": "#9ca3af"})
+            datasets.append({"label": "Unassigned", "data": rest, "color": "--muted"})
     else:
         acc = {a.id: a for a in session.execute(select(Account)).scalars()}
-        for i, (key, label) in enumerate(PILLARS.items()):
+        for key, label in PILLARS.items():
             data = [
                 float(sum((v[0] for aid, v in r["values"].items() if acc[aid].pillar == key), Decimal(0)))
                 for r in rows
             ]
             if any(data):
-                datasets.append({"label": label, "data": data, "color": _color(i)})
+                datasets.append({"label": label, "data": data, "color": PILLAR_COLORS.get(key, "--muted")})
     area = {"labels": labels, "datasets": datasets}
-    # doughnuts show assets only; liabilities (negative) are listed separately on the dashboard
-    pos = {k: v for k, v in totals.by_pillar.items() if k != "liability"}
-    pillar = {"labels": [PILLARS.get(k, k) for k in pos], "values": [float(v) for v in pos.values()]}
-    prov = {k: v for k, v in totals.by_provider.items() if v > 0}
-    provider = {"labels": list(prov), "values": [float(v) for v in prov.values()]}
-    inv = performance(session, scope, date(date.today().year, 1, 1))["total"]
-    cls_total = sum(totals.by_class.values(), Decimal(0))
-    classes = [{"key": c, "label": CLASS_LABELS[c], "color": CLASS_COLORS[c], "value": totals.by_class[c],
-                "pct": (totals.by_class[c] / cls_total * 100) if cls_total else None} for c in CLASSES]
-    by_class = {"labels": [x["label"] for x in classes if x["value"] > 0],
-                "values": [float(x["value"]) for x in classes if x["value"] > 0],
-                "colors": [CLASS_COLORS[x["key"]] for x in classes if x["value"] > 0]}
-    return render(request, session, "dashboard.html", totals=totals, ch=ch, area=area, pillar=pillar,
-                  classes=classes, by_class=by_class,
-                  provider=provider, inv=inv, liquid={"labels": ["Liquid", "Locked"],
-                                             "values": [float(totals.liquid), float(totals.locked)]},
-                  inv_providers=[x.upper() for x in FLOW_PROVIDERS])
+
+    # savings: latest year with complete months, and the last 12 months for the chart
+    months = savings_months(session, scope, today)
+    years = savings_years(months)
+    sav_year = next((y for y in reversed(years) if y.count > 0), None)
+    sav_span = ""
+    if sav_year is not None and sav_year.first is not None and sav_year.last is not None:
+        f, last = sav_year.first, sav_year.last
+        sav_span = f"{f.strftime('%B')} to {last.strftime('%B')}" if f != last else f.strftime("%B")
+    recent = months[-12:]
+    savings_chart = _savings_chart(recent) if recent else None
+
+    # breakdowns (assets only; percent of assets)
+    assets = totals.assets
+
+    def pct(v: Decimal) -> Decimal | None:
+        return (v / assets * 100) if assets else None
+
+    type_rows = [{"label": CLASS_LABELS[c], "value": totals.by_class[c], "pct": pct(totals.by_class[c]),
+                  "color": CLASS_COLORS[c]} for c in CLASSES]
+    pillar_rows = sorted(
+        ({"label": PILLARS.get(k, k), "value": v, "pct": pct(v), "color": PILLAR_COLORS.get(k, "--muted")}
+         for k, v in totals.by_pillar.items() if k != "liability" and v > 0),
+        key=lambda r: -r["value"],
+    )
+    provider_rows = sorted(
+        ({"label": PROVIDER_NAMES.get(k, k), "value": v, "pct": pct(v), "color": PROVIDER_COLORS.get(k, "--muted")}
+         for k, v in totals.by_provider.items() if v > 0),
+        key=lambda r: -r["value"],
+    )
+    access_rows = [
+        {"label": "Available now", "value": totals.liquid, "pct": pct(totals.liquid), "color": "--accent"},
+        {"label": "Locked", "value": totals.locked, "pct": pct(totals.locked), "color": "#5b7a8c"},
+    ]
+
+    inv = performance(session, scope, date(today.year, 1, 1))["total"]
+    return render(request, session, "dashboard.html", totals=totals, ch=ch, area=area, inv=inv,
+                  inv_providers=[x.upper() for x in FLOW_PROVIDERS], type_rows=type_rows, pillar_rows=pillar_rows,
+                  provider_rows=provider_rows, access_rows=access_rows, sav_year=sav_year, sav_span=sav_span,
+                  savings_chart=savings_chart)
+
+
+# --------------------------------------------------------------- savings
+
+
+@router.get("/savings", response_class=HTMLResponse)
+def savings_page(request: Request, year: str = "", session: Session = Depends(get_session)):
+    scope = _scope(request, session)
+    today = date.today()
+    months = savings_months(session, scope, today)
+    years = savings_years(months)
+    default = _default_year(years)
+    try:
+        wanted = int(year)
+    except ValueError:
+        wanted = default
+    if wanted not in {y.year for y in years}:
+        wanted = default
+    sel = next((y for y in years if y.year == wanted), None)
+    return render(request, session, "savings.html", years=years, sel=sel, spans={y.year: _year_span(y) for y in years},
+                  year_chart=_year_chart_data(years), month_chart=_savings_chart(sel.months) if sel else None,
+                  untracked=untracked_accounts(session, scope),
+                  note_incomplete=any(not m.complete for m in months),
+                  note_money=any(m.money_in is None for m in months))
 
 
 # ----------------------------------------------------------------- history

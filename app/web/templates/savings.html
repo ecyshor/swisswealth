@@ -1,0 +1,77 @@
+{% extends "base.html" %}
+{% from "_macros.html" import chart %}
+{% block title %}Savings – swisswealth{% endblock %}
+{% block content %}
+<h1>Savings</h1>
+<p class="muted">Money added to your bank accounts, plus what you moved into investments and pillar 3a. Market gains are not counted.</p>
+
+{% if not years %}
+<p>Import at least two months of bank statements to see how much you save. <a href="/import">Import statements</a></p>
+{% else %}
+
+{% macro ynum(v, count) %}{% if count %}{{ v|signed }}{% else %}–{% endif %}{% endmacro %}
+
+{% if year_chart %}
+<section>
+  <h2>Saved per year</h2>
+  {{ chart('c-sav-years', 'savings', year_chart, 'Saved per year: kept in bank, invested and pension, with the total saved') }}
+</section>
+{% endif %}
+
+<section>
+  <div class="scroll"><table>
+  <thead><tr><th>Year</th><th class="num">Saved</th><th class="num">Per month</th><th class="num">Kept in bank</th><th class="num">Invested</th><th class="num">Pension</th><th class="num">Money in</th><th class="num">Money out</th><th class="num">Savings rate</th></tr></thead>
+  <tbody>
+  {% for y in years|reverse %}
+  <tr class="{{ 'sel' if sel and y.year == sel.year }}">
+    <td><a href="/savings?year={{ y.year }}">{{ y.year }}</a>{% if y.count < 12 %} <small class="muted">{{ spans[y.year] }}</small>{% endif %}</td>
+    <td class="num">{{ ynum(y.saved, y.count) }}</td>
+    <td class="num">{{ y.average|signed }}</td>
+    <td class="num">{{ ynum(y.cash, y.count) }}</td>
+    <td class="num">{{ ynum(y.securities, y.count) }}</td>
+    <td class="num">{{ ynum(y.pension, y.count) }}</td>
+    <td class="num">{{ y.money_in|chf }}</td>
+    <td class="num">{{ y.money_out|chf }}</td>
+    <td class="num">{{ y.rate|pctu }}</td>
+  </tr>
+  {% endfor %}
+  </tbody></table></div>
+</section>
+
+{% if sel %}
+<section>
+  <div class="shead">
+    <h2>Saved each month in {{ sel.year }}</h2>
+    <div class="seg">{% for y in years %}<a href="/savings?year={{ y.year }}" class="{{ 'active' if y.year == sel.year }}">{{ y.year }}</a>{% endfor %}</div>
+  </div>
+  {{ chart('c-sav-months', 'savings', month_chart, 'Saved each month in ' ~ sel.year ~ ': kept in bank, invested and pension, with the total saved') }}
+  <div class="scroll"><table>
+  <thead><tr><th>Month</th><th class="num">Saved</th><th class="num">Kept in bank</th><th class="num">Invested</th><th class="num">Pension</th><th class="num">Money in</th><th class="num">Money out</th></tr></thead>
+  <tbody>
+  {% for m in sel.months|reverse %}
+  <tr class="{{ 'inc' if not m.complete }}">
+    <td>{{ m.month.strftime('%b %Y') }}{% if not m.complete %} <span class="badge">incomplete</span>{% endif %}</td>
+    <td class="num">{{ m.saved|signed }}</td>
+    <td class="num">{{ m.cash|signed }}</td>
+    <td class="num">{{ m.securities|signed }}</td>
+    <td class="num">{{ m.pension|signed }}</td>
+    <td class="num">{{ m.money_in|chf }}</td>
+    <td class="num">{{ m.money_out|chf }}</td>
+  </tr>
+  {% endfor %}
+  </tbody></table></div>
+</section>
+{% endif %}
+
+{% if note_incomplete or note_money or untracked %}
+<section>
+  <h2>Notes</h2>
+  <ul class="notes">
+    {% if note_incomplete %}<li>Incomplete months are missing a bank statement or are not over yet. They are left out of the totals.</li>{% endif %}
+    {% if note_money %}<li>Money in and out need every booking of the month, so months without full statements show a dash.</li>{% endif %}
+    {% if untracked %}<li>Transfers to {{ untracked|map(attribute='name')|join(', ') }} are not tracked and count as spending here.</li>{% endif %}
+  </ul>
+</section>
+{% endif %}
+{% endif %}
+{% endblock %}

@@ -15,7 +15,7 @@ def client(seeded):
         yield c
 
 
-@pytest.mark.parametrize("path", ["/", "/history", "/accounts", "/import", "/settings", "/healthz"])
+@pytest.mark.parametrize("path", ["/", "/savings", "/history", "/accounts", "/import", "/settings", "/healthz"])
 def test_pages_ok(client, seeded, path):
     assert client.get(path).status_code == 200
     assert client.get(path, params={"p": seeded["a"].id}).status_code == 200
@@ -30,7 +30,7 @@ def test_history_ranges_and_csv(client):
 
 
 def test_no_external_urls(client):
-    for path in ("/", "/history", "/accounts", "/import", "/settings"):
+    for path in ("/", "/savings", "/history", "/accounts", "/import", "/settings"):
         html = client.get(path).text
         assert "http://" not in html and "https://" not in html
 

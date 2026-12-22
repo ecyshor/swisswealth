@@ -1,58 +1,94 @@
 {% extends "base.html" %}
-{% from "_macros.html" import chart %}
-{% block title %}Dashboard · swisswealth{% endblock %}
+{% from "_macros.html" import chart, breakdown %}
+{% block title %}Dashboard – swisswealth{% endblock %}
 {% block content %}
 <h1>{{ scope_person.name if scope_person else 'Household' }}</h1>
-<section class="hero">
-  <div class="total"><span class="label">Net worth (CHF)</span><span class="big">{{ totals.total|chf }}</span>
-    {% if totals.liabilities %}<small class="muted">Assets {{ totals.assets|chf }} · Liabilities <span class="neg">{{ totals.liabilities|chf }}</span></small>{% endif %}</div>
-  <div class="deltas">
-    {% for key, label in [('1m', '1 month'), ('ytd', 'YTD'), ('1y', '1 year')] %}
-    {% set c = ch[key] %}
-    <div class="delta"><span class="label">{{ label }}</span>
-      {% if c %}<span class="{{ c.chf|sign }}">{{ c.chf|signed }} <small>{{ c.pct|pct }}</small></span>{% else %}<span class="muted">–</span>{% endif %}
+
+<section class="headline">
+  <div>
+    <span class="label">Net worth</span>
+    <span class="big">CHF {{ totals.total|chf }}</span>
+    <div class="rows">
+      {% for key, label in [('1m', '1 month'), ('ytd', 'This year'), ('1y', '1 year')] %}
+      {% set c = ch[key] %}
+      <div class="kv"><span class="k">{{ label }}</span>
+        {% if c %}<span class="v {{ c.chf|sign }}">{{ c.chf|signed }} <small class="muted">{{ c.pct|pct }}</small></span>{% else %}<span class="v muted">–</span>{% endif %}
+      </div>
+      {% endfor %}
     </div>
-    {% endfor %}
+    {% if totals.liabilities %}<p class="muted small">Assets {{ totals.assets|chf }}, liabilities {{ totals.liabilities|chf }}</p>{% endif %}
+  </div>
+  <div>
+    {% if sav_year %}
+    <span class="label">Saved in {{ sav_year.year }}</span>
+    <span class="big">CHF {{ sav_year.saved|signed }}</span>
+    <p class="muted">CHF {{ sav_year.average|chf }} a month on average, {{ sav_span }}.</p>
+    <div class="rows">
+      <div class="kv"><span class="k"><span class="dot" style="background:var(--cash)"></span>Kept in bank</span><span class="v {{ sav_year.cash|sign }}">{{ sav_year.cash|signed }}</span></div>
+      <div class="kv"><span class="k"><span class="dot" style="background:var(--securities)"></span>Invested</span><span class="v {{ sav_year.securities|sign }}">{{ sav_year.securities|signed }}</span></div>
+      <div class="kv"><span class="k"><span class="dot" style="background:var(--pension)"></span>Pension</span><span class="v {{ sav_year.pension|sign }}">{{ sav_year.pension|signed }}</span></div>
+      {% if sav_year.rate is not none %}<div class="kv"><span class="k">Savings rate</span><span class="v">{{ sav_year.rate|pctu }}</span></div>{% endif %}
+      {% if sav_year.money_in is not none %}
+      <div class="kv"><span class="k">Money in</span><span class="v">{{ sav_year.money_in|chf }}</span></div>
+      <div class="kv"><span class="k">Money out</span><span class="v">{{ sav_year.money_out|chf }}</span></div>
+      {% endif %}
+    </div>
+    {% else %}
+    <span class="label">Saved</span>
+    <p>Import at least two months of bank statements to see how much you save. <a href="/import">Import statements</a></p>
+    {% endif %}
+  </div>
+</section>
+
+{% if savings_chart %}
+<section>
+  <div class="shead"><h2>Saved each month</h2><a href="/savings">All years</a></div>
+  {{ chart('c-savings', 'savings', savings_chart, 'Saved per month: kept in bank, invested and pension, with the total saved') }}
+</section>
+{% endif %}
+
+{% if area.labels %}
+<section>
+  <h2>Net worth over time</h2>
+  {{ chart('c-area', 'area', area, 'Net worth over time') }}
+</section>
+{% else %}
+<section><p class="muted">No data yet. Add accounts and import statements or enter manual snapshots.</p></section>
+{% endif %}
+
+<section>
+  <h2>Where it is</h2>
+  <div class="grid2">
+    <div class="breakdown" id="bd-type">{{ breakdown('By type', type_rows) }}</div>
+    <div class="breakdown" id="bd-pillar">{{ breakdown('By pillar', pillar_rows) }}</div>
+    <div class="breakdown" id="bd-provider">{{ breakdown('By provider', provider_rows) }}</div>
+    <div class="breakdown" id="bd-access">{{ breakdown('Access', access_rows) }}</div>
   </div>
 </section>
 
 {% if inv %}
-<section class="card"><h2>Investments YTD</h2>
-  <div class="deltas">
-    <div class="delta"><span class="label">Market gain</span><span class="{{ inv.gain|sign }}">{{ inv.gain|signed }} <small>{{ inv.gain_pct|pct }}</small></span></div>
-    <div class="delta"><span class="label">Net deposits</span><span class="{{ inv.net_flows|sign }}">{{ inv.net_flows|signed }}</span></div>
-    <div class="delta"><span class="label">Value change</span><span class="{{ inv.value_change|sign }}">{{ inv.value_change|signed }}</span></div>
+<section>
+  <h2>Investments this year</h2>
+  <div class="rows narrow">
+    <div class="kv"><span class="k">Market gain</span><span class="v {{ inv.gain|sign }}">{{ inv.gain|signed }} <small class="muted">{{ inv.gain_pct|pct }}</small></span></div>
+    <div class="kv"><span class="k">Net deposits</span><span class="v {{ inv.net_flows|sign }}">{{ inv.net_flows|signed }}</span></div>
+    <div class="kv"><span class="k">Value change</span><span class="v {{ inv.value_change|sign }}">{{ inv.value_change|signed }}</span></div>
   </div>
-  <p class="muted">Value change excluding deposits and withdrawals, CHF. <small>Flow-tracking accounts: {{ inv_providers|join(', ') }}.</small></p></section>
-{% endif %}
-
-{% if area.labels %}
-<section class="card"><h2>History</h2>{{ chart('c-area', 'area', area) }}</section>
-{% else %}
-<section class="card"><p class="muted">No data yet. Add accounts and import statements or enter manual snapshots.</p></section>
-{% endif %}
-
-<section class="grid3">
-  <div class="card"><h2>By type</h2>{{ chart('c-class', 'doughnut', by_class) }}
-    <table class="mini">{% for c in classes %}<tr><td><span class="dot" style="background:{{ c.color }}"></span>{{ c.label }}</td>
-      <td class="num">{{ c.value|chf }}</td><td class="num muted">{{ c.pct|pct if c.pct is not none else '–' }}</td></tr>{% endfor %}</table>
-    <p class="muted"><small>Share of assets; IBKR cash is counted as cash.</small></p></div>
-  <div class="card"><h2>By pillar</h2>{{ chart('c-pillar', 'doughnut', pillar) }}
-    {% if totals.liabilities %}<p class="muted">Liabilities: <span class="neg">{{ totals.liabilities|chf }}</span></p>{% endif %}</div>
-  <div class="card"><h2>By provider</h2>{{ chart('c-provider', 'doughnut', provider) }}</div>
-  <div class="card"><h2>Liquid vs locked</h2>{{ chart('c-liquid', 'doughnut', liquid) }}
-    <p class="muted">Liquid {{ totals.liquid|chf }} · Locked {{ totals.locked|chf }}</p></div>
+  <p class="muted small">Covers accounts with tracked deposits: {{ inv_providers|join(', ') }}. Market gain excludes deposits and withdrawals.</p>
 </section>
+{% endif %}
 
-<section class="card"><h2>Accounts</h2>
-<div class="scroll"><table>
-<thead><tr><th>Account</th><th>Provider</th><th>Pillar</th><th class="num">Value CHF</th><th>As of</th></tr></thead>
-<tbody>
-{% for r in totals.rows %}
-<tr><td><a href="/accounts/{{ r.account.id }}">{{ r.account.name }}</a>{% if r.share != 1 %} <small class="muted">({{ (r.share*100)|round(0)|int }}%)</small>{% endif %}</td>
-<td>{{ r.account.provider }}</td><td>{{ PILLARS.get(r.account.pillar, r.account.pillar) }}</td>
-<td class="num">{{ r.value|chf }}</td>
-<td>{{ r.date or '–' }} {% if r.stale %}<span class="badge warn">stale</span>{% endif %}</td></tr>
-{% else %}<tr><td colspan="5" class="muted">No accounts.</td></tr>{% endfor %}
-</tbody></table></div></section>
+<section>
+  <h2>Accounts</h2>
+  <div class="scroll"><table>
+  <thead><tr><th>Account</th><th>Provider</th><th>Pillar</th><th class="num">Value CHF</th><th>As of</th></tr></thead>
+  <tbody>
+  {% for r in totals.rows %}
+  <tr><td><a href="/accounts/{{ r.account.id }}">{{ r.account.name }}</a>{% if r.share != 1 %} <small class="muted">({{ (r.share*100)|round(0)|int }}%)</small>{% endif %}</td>
+  <td>{{ r.account.provider|provider_name }}</td><td>{{ PILLARS.get(r.account.pillar, r.account.pillar) }}</td>
+  <td class="num">{{ r.value|chf }}</td>
+  <td>{{ r.date or '–' }} {% if r.stale %}<span class="badge warn">stale</span>{% endif %}</td></tr>
+  {% else %}<tr><td colspan="5" class="muted">No accounts.</td></tr>{% endfor %}
+  </tbody></table></div>
+</section>
 {% endblock %}

@@ -8,7 +8,7 @@ from app.models import Account
 
 CLASSES = ("cash", "securities", "pension")
 CLASS_LABELS = {"cash": "Cash", "securities": "Securities", "pension": "Pension"}
-CLASS_COLORS = {"cash": "#2563eb", "securities": "#16a34a", "pension": "#d97706"}
+CLASS_COLORS = {"cash": "--cash", "securities": "--securities", "pension": "--pension"}  # CSS custom properties
 ZERO = Decimal(0)
 
 PENSION_PILLARS = ("3a", "2", "vested")
